@@ -5,3 +5,4 @@ export * from './tagRecommender.js';
 export * from './keywordScorer.js';
 export * from './gapAnalyzer.js';
 export * from './rotationEngine.js';
+export * from './keywordResearch.js';

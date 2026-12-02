@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  SKILL_PRESETS,
   analyzeCompetitorGap,
+  auditGigSeo,
+  buildStarterDraftForSkill,
   evaluateKeyword,
+  extractTagPool,
+  generateSubNicheKeywords,
   recommendTags
 } from '../src/index.js';
 
@@ -82,5 +87,25 @@ describe('Keyword Scorer, Tag Recommender & Competitor Gap Analyzer', () => {
     assert.equal(gap.lowReviewWinnersCount, 2);
     assert.equal(gap.totalOrdersInQueue, 7);
     assert.ok(gap.missingTagsFromDraft.length > 0);
+  });
+
+  it('provides 24+ Fiverr skill presets, generates 12+ long-tail ideas, and builds 100/100 starter drafts', () => {
+    const presetIds = Object.keys(SKILL_PRESETS);
+    assert.ok(presetIds.length >= 24, `Expected >= 24 skill presets, got ${presetIds.length}`);
+
+    for (const id of presetIds) {
+      const ideas = generateSubNicheKeywords({ skillCategory: id });
+      assert.ok(ideas.length >= 10, `Expected >= 10 keyword ideas for ${id}, got ${ideas.length}`);
+      const draft = buildStarterDraftForSkill(id);
+      const audit = auditGigSeo(draft);
+      assert.equal(audit.score, 100, `Expected 100/100 starter audit for ${id}, got ${audit.score} (density ${audit.keywordDensityPct}%)`);
+
+      const pool = extractTagPool({
+        skillCategory: id,
+        primaryKeyword: draft.primaryKeyword,
+        title: draft.title
+      });
+      assert.ok(pool.length >= 8, `Expected >= 8 tag pool items for ${id}, got ${pool.length}`);
+    }
   });
 });

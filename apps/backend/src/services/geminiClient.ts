@@ -1,5 +1,6 @@
 import {
   auditGigSeo,
+  buildStarterDraftForSkill,
   recommendTags,
   resolveSkillPreset,
   type CompetitorGigSnapshot,
@@ -34,18 +35,14 @@ function buildDeterministicSeoOptimization(params: {
 }): OptimizedGigOutput {
   const preset = resolveSkillPreset(params.draft.skillCategory as SkillCategoryId);
   const kw = params.draft.primaryKeyword.trim() || preset.subNicheExamples[0] || 'custom service';
-  const cleanSubject = (params.draft.subSkillName || preset.label).replace(BANNED_WORD_REGEX, '').trim();
+  const starter = buildStarterDraftForSkill(params.draft.skillCategory, kw);
 
   let title = params.draft.title.replace(BANNED_WORD_REGEX, '').replace(/\s+/g, ' ').trim();
   if (!title.toLowerCase().includes(kw.toLowerCase()) || title.length > 80) {
-    const powerWord = preset.powerWords[0] ?? 'Conversion-Ready';
-    title = `I will deliver ${powerWord.toLowerCase()} ${kw} for fast results`;
+    title = starter.title;
   }
   if (!title.toLowerCase().startsWith('i will')) {
-    title = `I will ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
-  }
-  if (title.length > 80) {
-    title = `I will build fast ${kw} for your business`.slice(0, 80).trim();
+    title = `I will ${title.charAt(0).toLowerCase()}${title.slice(1)}`.slice(0, 80).trim();
   }
 
   const tags = recommendTags({
@@ -55,63 +52,28 @@ function buildDeterministicSeoOptimization(params: {
     competitors: params.competitors
   });
 
-  // Deliberately ~310 words so 3 occurrences stay <= 3.5% density across Intro, Middle & Footer.
-  const description = [
-    `Need a reliable ${kw} that converts visitors into paying clients from day one? Generic templates often miss visual clarity, loading speed, and buyer psychology, quietly costing you qualified leads every single week.`,
-    '',
-    `With focused practical experience in ${cleanSubject}, I plan, build, and polish high-impact deliverables structured around measurable client goals rather than guesswork or filler sections.`,
-    '',
-    `How my ${kw} workflow helps your business stand out:`,
-    `- Discovery brief aligning your exact requirements, target audience expectations, and conversion goals upfront`,
-    `- Clean production execution built for speed, responsiveness, and dependable quality across devices and screens`,
-    `- Structured visual hierarchy that builds immediate buyer confidence within the first few seconds on screen`,
-    `- Thorough pre-delivery quality checks covering formatting, edge cases, responsiveness, and real user flows`,
-    `- Transparent milestone previews during execution so you can review progress calmly without last-minute surprises`,
-    `- Concise post-delivery documentation so your team can manage routine edits or scale future updates with confidence`,
-    '',
-    `Each package tier is scoped cleanly so you can begin with a focused quick-turnaround deliverable or step straight into a comprehensive full-stack setup without hidden delays or confusing revisions.`,
-    '',
-    `Message me before ordering so we can review your project scope, confirm exact requirements, and schedule a smooth launch for your ${kw} right away.`
-  ].join('\n');
+  const prices = params.draft.packages?.map((p) => p.priceUsd) ?? [45, 110, 240];
+  const p1 = Math.max(15, prices[0] ?? 45);
+  const p2 = Math.max(p1 + 25, prices[1] ?? 110);
+  const p3 = Math.max(p2 + 50, prices[2] ?? 240);
 
-  const prices = params.draft.packages?.map((p) => p.priceUsd) ?? [35, 95, 220];
-  const p1 = Math.max(15, prices[0] ?? 35);
-  const p2 = Math.max(p1 + 25, prices[1] ?? 95);
-  const p3 = Math.max(p2 + 50, prices[2] ?? 220);
-
-  const packages: GigPackageInput[] = [
-    {
-      tier: 'basic',
-      title: `Starter ${kw}`.slice(0, 60),
-      description: `Focused starter setup for ${kw} with clean deliverable and 1 revision`,
-      deliveryDays: Math.min(2, params.draft.packages?.[0]?.deliveryDays ?? 2),
-      priceUsd: p1,
-      revisions: 2
-    },
-    {
-      tier: 'standard',
-      title: `Growth ${kw}`.slice(0, 60),
-      description: `Full multi-part ${kw} build tailored to buyer conversion and performance`,
-      deliveryDays: Math.max(3, Math.min(5, params.draft.packages?.[1]?.deliveryDays ?? 4)),
-      priceUsd: p2,
-      revisions: 3
-    },
-    {
-      tier: 'premium',
-      title: `Complete ${kw}`.slice(0, 60),
-      description: `End-to-end production ${kw} package with priority polish and documentation`,
-      deliveryDays: Math.max(5, params.draft.packages?.[2]?.deliveryDays ?? 7),
-      priceUsd: p3,
-      revisions: 5
-    }
-  ];
+  const packages: GigPackageInput[] = starter.packages.map((pkg, idx) => ({
+    ...pkg,
+    priceUsd: idx === 0 ? p1 : idx === 1 ? p2 : p3,
+    deliveryDays:
+      idx === 0
+        ? Math.min(2, params.draft.packages?.[0]?.deliveryDays ?? 2)
+        : idx === 1
+          ? Math.max(3, Math.min(5, params.draft.packages?.[1]?.deliveryDays ?? 4))
+          : Math.max(5, params.draft.packages?.[2]?.deliveryDays ?? 7)
+  }));
 
   const optimizedDraft: GigDraftInput = {
     ...params.draft,
     title,
     primaryKeyword: kw,
     tags,
-    description,
+    description: starter.description,
     packages,
     hasGigVideo: params.draft.hasGigVideo,
     hasPortfolioPdf: params.draft.hasPortfolioPdf
@@ -121,7 +83,7 @@ function buildDeterministicSeoOptimization(params: {
     title,
     primaryKeyword: kw,
     tags,
-    description,
+    description: starter.description,
     packages,
     marketingPosts: {
       linkedinGroup: `Working on a ${kw} project this quarter? Focus on three conversion bottlenecks: clear above-the-fold value, sub-2-second responsiveness, and simple next-step CTAs. Happy to share a quick teardown checklist if helpful.`,

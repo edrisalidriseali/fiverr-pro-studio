@@ -17,11 +17,16 @@ function isValidFiverrTag(tag: string, genericPool: ReadonlySet<string>): boolea
   return true;
 }
 
+export interface ResearchedTagCandidate {
+  tag: string;
+  score: number;
+}
+
 /**
- * Recommends up to 5 compliant Fiverr search tags (<=20 chars, <=3 words)
- * ranked by Page-1 competitor tag frequency and primary keyword / title alignment (Videos 1, 2, 12).
+ * Extracts up to 18 compliant candidate tags (<=20 chars, <=3 words, excluding generic & banned nouns)
+ * ranked by primary keyword fit, Page-1 competitor Orders-in-Queue frequency, and Title/Tool relevance.
  */
-export function recommendTags(input: TagRecommendationInput): string[] {
+export function extractTagPool(input: TagRecommendationInput, limit = 18): ResearchedTagCandidate[] {
   const preset = resolveSkillPreset(input.skillCategory);
   const genericPool = new Set<string>([
     ...UNIVERSAL_GENERIC_TAGS,
@@ -56,18 +61,36 @@ export function recommendTags(input: TagRecommendationInput): string[] {
     }
   }
 
-  // 3. Fallback 2-word buyer phrases from Title
+  // 3. Skill preset sub-niche phrases & platform modifiers aligned with Title tokens
+  for (const ex of preset.subNicheExamples) {
+    const exWords = ex.toLowerCase().split(/\s+/);
+    for (let size = Math.min(3, exWords.length); size >= 2; size--) {
+      for (let i = 0; i <= exWords.length - size; i++) {
+        addCandidate(exWords.slice(i, i + size).join(' '), 14);
+      }
+    }
+  }
+
+  // 4. Title-aligned 2-word buyer phrases
   const titleWords = input.title
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length > 2 && w !== 'will');
+    .filter((w) => w.length > 2 && w !== 'will' && w !== 'for' && w !== 'and');
   for (let i = 0; i < titleWords.length - 1; i++) {
     addCandidate(`${titleWords[i]} ${titleWords[i + 1]}`, 12);
   }
 
   return Array.from(scores.entries())
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 5)
-    .map(([tag]) => tag);
+    .slice(0, limit)
+    .map(([tag, score]) => ({ tag, score }));
+}
+
+/**
+ * Recommends up to 5 compliant Fiverr search tags (<=20 chars, <=3 words)
+ * ranked by Page-1 competitor tag frequency and primary keyword / title alignment (Videos 1, 2, 12).
+ */
+export function recommendTags(input: TagRecommendationInput): string[] {
+  return extractTagPool(input, 5).map((item) => item.tag);
 }

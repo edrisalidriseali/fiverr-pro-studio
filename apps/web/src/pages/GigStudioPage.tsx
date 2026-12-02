@@ -3,8 +3,11 @@ import type { GigDraftInput, SkillPreset, SubNicheAngle } from '@fiverr-pro-stud
 import {
   addGigVersionOnBackend,
   auditGigSeo,
+  buildStarterDraftForSkill,
   createGigOnBackend,
   deleteGigOnBackend,
+  extractTagPool,
+  generateSubNicheKeywords,
   optimizeGigOnBackend,
   recommendTags,
   type ApiGigRecord,
@@ -12,40 +15,6 @@ import {
 } from '../api/client.js';
 import { CopyButton } from '../components/CopyButton.js';
 import { t, type UiLang } from '../i18n/translations.js';
-
-const DEFAULT_DRAFT: GigDraftInput = {
-  skillCategory: 'web-development',
-  subSkillName: 'Next.js Landing Page',
-  subNicheAngle: 'service_plus_platform',
-  title: 'I will build a fast responsive nextjs landing page for SaaS',
-  primaryKeyword: 'nextjs landing page',
-  tags: [
-    'nextjs landing page',
-    'nextjs developer',
-    'saas landing page',
-    'react landing page',
-    'tailwind website'
-  ],
-  description:
-    'Need a high-converting nextjs landing page that loads rapidly and turns SaaS visitors into booked demos? Slow, cluttered templates hurt conversion rates, waste ad spend, and hold back search visibility.\n\n' +
-    'With hands-on production experience building modern SaaS storefronts, waitlists, and B2B product launches, I design and engineer clean web interfaces tailored to how real buyers evaluate trust within seconds.\n\n' +
-    'Why founders choose this nextjs landing page workflow:\n' +
-    '- Focused discovery review aligning your offer, headline hierarchy, social proof, and pricing clarity before writing code\n' +
-    '- Clean modular React architecture built with strict responsive styling across desktop, tablet, and mobile breakpoints\n' +
-    '- Core Web Vitals optimization, lightweight media delivery, clean semantic headings, and fast first-contentful paint\n' +
-    '- Conversion-tested hero messaging, comparison tables, FAQ accordions, and frictionless lead-capture forms\n' +
-    '- Analytics integration, OpenGraph metadata, clean repository structure, and thorough cross-browser quality verification\n\n' +
-    'Every tier includes clear milestone progress previews so you never wait blindly for final delivery. Whether you need an MVP validation single-pager, a full multi-section SaaS launch funnel, or a complete multi-page marketing site with CMS integration, each section is crafted to read clearly and convert consistently.\n\n' +
-    'You also receive well-organized source files, deployment readiness checks, and concise handoff documentation so your team can update copy or launch campaigns effortlessly.\n\n' +
-    'Message me before ordering to scope your nextjs landing page timeline, goals, and deliverables cleanly.',
-  packages: [
-    { tier: 'basic', title: 'Starter nextjs landing page', description: '1-section responsive hero + CTA', deliveryDays: 2, priceUsd: 50 },
-    { tier: 'standard', title: 'Growth nextjs landing page', description: '5-section SaaS page + animations', deliveryDays: 4, priceUsd: 120 },
-    { tier: 'premium', title: 'Pro nextjs landing page', description: 'Full site + CMS + speed tuning', deliveryDays: 7, priceUsd: 250 }
-  ],
-  hasGigVideo: true,
-  hasPortfolioPdf: true
-};
 
 export function GigStudioPage(props: {
   lang: UiLang;
@@ -59,7 +28,7 @@ export function GigStudioPage(props: {
 }) {
   const [selectedGigId, setSelectedGigId] = useState<string>(props.gigs[0]?.id ?? '');
   const [slotRole, setSlotRole] = useState<ApiGigRecord['slotRole']>('core_1');
-  const [draft, setDraft] = useState<GigDraftInput>({ ...DEFAULT_DRAFT, skillCategory: props.activeSkill });
+  const [draft, setDraft] = useState<GigDraftInput>(() => buildStarterDraftForSkill(props.activeSkill));
   const [customSkillInput, setCustomSkillInput] = useState('');
   const [busyMsg, setBusyMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -67,6 +36,21 @@ export function GigStudioPage(props: {
 
   const selectedGig = props.gigs.find((g) => g.id === selectedGigId);
   const audit = useMemo(() => auditGigSeo(draft), [draft]);
+  const keywordIdeas = useMemo(
+    () => generateSubNicheKeywords({ skillCategory: draft.skillCategory, seedKeyword: draft.primaryKeyword }),
+    [draft.skillCategory, draft.primaryKeyword]
+  );
+  const tagPool = useMemo(() => {
+    const matchedKw = props.keywords.find(
+      (k) => k.keyword.toLowerCase() === draft.primaryKeyword.trim().toLowerCase()
+    );
+    return extractTagPool({
+      skillCategory: draft.skillCategory,
+      primaryKeyword: draft.primaryKeyword,
+      title: draft.title,
+      competitors: matchedKw?.competitors
+    }, 18);
+  }, [draft.skillCategory, draft.primaryKeyword, draft.title, props.keywords]);
 
   const loadGigIntoEditor = (gig: ApiGigRecord) => {
     setSelectedGigId(gig.id);
@@ -176,13 +160,18 @@ export function GigStudioPage(props: {
       <div className="card">
         <div className="grid-3">
           <div>
-            <label className="field-label">{t(props.lang, 'skillLabel')}</label>
+            <label className="field-label">{t(props.lang, 'skillLabel')} ({props.skills.length})</label>
             <select
               className="select"
               value={draft.skillCategory}
               onChange={(e) => {
-                props.onChangeSkill(e.target.value);
-                setDraft((d) => ({ ...d, skillCategory: e.target.value }));
+                const nextSkill = e.target.value;
+                props.onChangeSkill(nextSkill);
+                if (!selectedGigId) {
+                  setDraft(buildStarterDraftForSkill(nextSkill));
+                } else {
+                  setDraft((d) => ({ ...d, skillCategory: nextSkill }));
+                }
               }}
             >
               {props.skills.map((s) => (
@@ -205,9 +194,14 @@ export function GigStudioPage(props: {
                 type="button"
                 className="btn"
                 onClick={async () => {
-                  if (!customSkillInput.trim()) return;
-                  await props.onAddCustomSkill(customSkillInput.trim());
-                  setDraft((d) => ({ ...d, skillCategory: customSkillInput.trim() }));
+                  const clean = customSkillInput.trim();
+                  if (!clean) return;
+                  await props.onAddCustomSkill(clean);
+                  if (!selectedGigId) {
+                    setDraft(buildStarterDraftForSkill(clean));
+                  } else {
+                    setDraft((d) => ({ ...d, skillCategory: clean }));
+                  }
                   setCustomSkillInput('');
                 }}
               >
@@ -283,6 +277,17 @@ export function GigStudioPage(props: {
           <button type="button" className="btn" onClick={handleRecommendTags}>
             {t(props.lang, 'autoTags')}
           </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setSelectedGigId('');
+              setDraft(buildStarterDraftForSkill(draft.skillCategory));
+              setBusyMsg(`Loaded 100/100 starter template for ${draft.skillCategory}.`);
+            }}
+          >
+            Load Skill Template
+          </button>
           {selectedGig && (
             <button type="button" className="btn" style={{ color: 'var(--danger)' }} onClick={handleDeleteGig}>
               {t(props.lang, 'deleteGig')}
@@ -290,6 +295,63 @@ export function GigStudioPage(props: {
           )}
           {busyMsg && <span style={{ fontSize: 12.5, color: 'var(--accent-strong)' }}>{busyMsg}</span>}
           {errorMsg && <span style={{ fontSize: 12.5, color: 'var(--danger)' }}>{errorMsg}</span>}
+        </div>
+
+        {/* 12-Video Sub-Niche Buyer Keyword Ideas (Zero Guesswork: Verify 500–3,500 live on Fiverr) */}
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>
+            Long-Tail Sub-Niche Keyword Ideas ({keywordIdeas.length}) — Verify 500–3,500 Gigs on Fiverr (Videos 4, 5 & 10)
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {keywordIdeas.map((idea) => (
+              <div
+                key={idea.keyword}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 8px',
+                  borderRadius: 6,
+                  background: 'var(--surface-muted)',
+                  border: '1px solid var(--border)',
+                  fontSize: 12
+                }}
+              >
+                <button
+                  type="button"
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text)',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                    padding: 0
+                  }}
+                  title={`${idea.angleLabel} — Click to build 100/100 draft`}
+                  onClick={() => {
+                    const updated = buildStarterDraftForSkill(draft.skillCategory, idea.keyword);
+                    setDraft((prev) => ({
+                      ...updated,
+                      hasGigVideo: prev.hasGigVideo,
+                      hasPortfolioPdf: prev.hasPortfolioPdf
+                    }));
+                    setBusyMsg(`Applied sub-niche keyword "${idea.keyword}". Verify 500–3,500 gigs on Fiverr before publishing.`);
+                  }}
+                >
+                  {idea.keyword}
+                </button>
+                <a
+                  href={idea.fiverrSearchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ fontSize: 11, color: 'var(--accent-strong)', textDecoration: 'none' }}
+                  title={idea.targetRule}
+                >
+                  Verify ↗
+                </a>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -336,6 +398,33 @@ export function GigStudioPage(props: {
                 );
               })}
             </div>
+            {tagPool.length > 0 && (
+              <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-muted)' }}>
+                <strong>Researched Tag Pool ({tagPool.length} candidates — click to swap into slot 5 or add):</strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+                  {tagPool.map((item) => {
+                    const active = draft.tags.includes(item.tag);
+                    return (
+                      <button
+                        key={item.tag}
+                        type="button"
+                        className={`badge ${active ? 'badge-pass' : ''}`}
+                        style={{ cursor: 'pointer', border: '1px solid var(--border)' }}
+                        onClick={() => {
+                          if (active) return;
+                          const next = [...draft.tags];
+                          if (next.length < 5) next.push(item.tag);
+                          else next[4] = item.tag;
+                          setDraft({ ...draft, tags: next });
+                        }}
+                      >
+                        {item.tag}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Separate Card 3: Description */}

@@ -2,14 +2,18 @@ import {
   SKILL_PRESETS,
   analyzeCompetitorGap,
   auditGigSeo,
+  buildStarterDraftForSkill,
   diagnoseGigRotation,
   evaluateKeyword,
+  extractTagPool,
+  generateSubNicheKeywords,
   recommendTags,
   resolveSkillPreset,
   type CompetitorGigSnapshot,
   type GigDraftInput,
   type MarketGapReport,
-  type SkillPreset
+  type SkillPreset,
+  type SubNicheKeywordCandidate
 } from '@fiverr-pro-studio/seo-engine';
 
 export interface NotificationSettings {
@@ -377,4 +381,12 @@ export async function exportFullBackupJson(): Promise<unknown> {
   return apiFetch('/api/export');
 }
 
-export { recommendTags, auditGigSeo };
+export {
+  recommendTags,
+  auditGigSeo,
+  buildStarterDraftForSkill,
+  extractTagPool,
+  generateSubNicheKeywords,
+  resolveSkillPreset,
+  type SubNicheKeywordCandidate
+};

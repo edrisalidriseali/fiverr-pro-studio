@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  generateSubNicheKeywords,
   getApiBaseUrl,
   ingestCompetitorsOnBackend,
+  resolveSkillPreset,
   type ApiKeywordRecord
 } from '../api/client.js';
 import { CopyButton } from '../components/CopyButton.js';
@@ -14,7 +16,8 @@ export function CompetitorsPage(props: {
   keywords: ApiKeywordRecord[];
   onRefresh: () => Promise<void>;
 }) {
-  const [keyword, setKeyword] = useState('nextjs landing page');
+  const preset = useMemo(() => resolveSkillPreset(props.activeSkill), [props.activeSkill]);
+  const [keyword, setKeyword] = useState(() => preset.subNicheExamples[0] ?? 'nextjs landing page');
   const [totalGigs, setTotalGigs] = useState(1850);
   const [onlineSellers, setOnlineSellers] = useState(140);
   const [rawJson, setRawJson] = useState(
@@ -46,8 +49,19 @@ export function CompetitorsPage(props: {
   const [status, setStatus] = useState('');
   const [selectedKwId, setSelectedKwId] = useState<string>(props.keywords[0]?.id ?? '');
 
-  const bookmarkletHref = buildFiverrCaptureBookmarklet(getApiBaseUrl());
+  const bookmarkletHref = buildFiverrCaptureBookmarklet(getApiBaseUrl(), props.activeSkill);
   const selectedKw = props.keywords.find((k) => k.id === selectedKwId) ?? props.keywords[0];
+  const subNicheCandidates = useMemo(
+    () => generateSubNicheKeywords({ skillCategory: props.activeSkill, seedKeyword: keyword }),
+    [props.activeSkill, keyword]
+  );
+  const pivotSuggestions = useMemo(() => {
+    if (!selectedKw || selectedKw.evaluation.verdict !== 'too_competitive') return [];
+    return generateSubNicheKeywords({
+      skillCategory: selectedKw.skillCategory,
+      seedKeyword: selectedKw.keyword
+    }).slice(0, 8);
+  }, [selectedKw]);
 
   const handleIngest = async () => {
     setStatus('Analyzing competitors & market gaps...');
@@ -116,15 +130,101 @@ export function CompetitorsPage(props: {
         </div>
       </div>
 
+      {/* 12-Video Deterministic Keyword Research Explorer (Zero Guesswork) */}
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          <strong>
+            12-Video Exact Keyword Discovery ({preset.label}) — {subNicheCandidates.length} Sub-Niche Ideas
+          </strong>
+          <span className="badge badge-pass">
+            Rule: 500–3,500 Gigs + Page-1 (0–2 Reviews) + Orders in Queue &gt; 0 (Zero Guessed Volume)
+          </span>
+        </div>
+        <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 10 }}>
+          Click &ldquo;Verify on Fiverr&rdquo; for any sub-niche keyword below, check real Fiverr total gig count &amp; Orders in Queue, then run the Bookmarklet on Fiverr search or enter the exact Total Gigs count on the right.
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {subNicheCandidates.map((c) => (
+            <div
+              key={c.keyword}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '4px 8px',
+                borderRadius: 6,
+                background: 'var(--surface-muted)',
+                border: '1px solid var(--border)',
+                fontSize: 12
+              }}
+            >
+              <button
+                type="button"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  padding: 0
+                }}
+                onClick={() => setKeyword(c.keyword)}
+              >
+                {c.keyword}
+              </button>
+              <a
+                href={c.fiverrSearchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ fontSize: 11, color: 'var(--accent-strong)', textDecoration: 'none' }}
+              >
+                Verify on Fiverr ↗
+              </a>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Selected Keyword Gap Benchmark Cards */}
       {selectedKw?.gapReport && (
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <strong>Market Gap Report: &ldquo;{selectedKw.keyword}&rdquo;</strong>
+            <strong>Market Gap Report: &ldquo;{selectedKw.keyword}&rdquo; (100% Captured Real Metrics)</strong>
             <span className={`badge ${selectedKw.evaluation.verdict === 'sweet_spot' ? 'badge-pass' : 'badge-warn'}`}>
               {selectedKw.evaluation.verdict} ({selectedKw.evaluation.winnabilityScore}/100)
             </span>
           </div>
+          {pivotSuggestions.length > 0 && (
+            <div
+              style={{
+                padding: 10,
+                borderRadius: 8,
+                marginBottom: 12,
+                border: '1px solid var(--danger)',
+                background: 'var(--surface-muted)',
+                fontSize: 12.5
+              }}
+            >
+              <strong style={{ color: 'var(--danger)' }}>
+                TOO COMPETITIVE ({selectedKw.totalGigs.toLocaleString()} gigs &ge; 5,000 limit from Videos 4 &amp; 10):
+              </strong>{' '}
+              Do NOT publish on this broad keyword. Test one of these narrower Long-Tail Pivot Candidates on Fiverr to hit 500–3,500 gigs:
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                {pivotSuggestions.map((p) => (
+                  <a
+                    key={p.keyword}
+                    href={p.fiverrSearchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="badge"
+                    style={{ textDecoration: 'none', border: '1px solid var(--border)' }}
+                  >
+                    {p.keyword} ↗
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="grid-4">
             <div className="card">
               <div className="kpi-label">Median Starting Price</div>
