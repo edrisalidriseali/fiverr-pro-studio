@@ -299,8 +299,21 @@ export function GigStudioPage(props: {
 
         {/* 12-Video Sub-Niche Buyer Keyword Ideas (Zero Guesswork: Verify 500–3,500 live on Fiverr) */}
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-          <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>
-            Long-Tail Sub-Niche Keyword Ideas ({keywordIdeas.length}) — Verify 500–3,500 Gigs on Fiverr (Videos 4, 5 & 10)
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700 }}>
+              Long-Tail Sub-Niche Keyword Ideas ({keywordIdeas.length}) — Verify 500–3,500 Gigs on Fiverr (Videos 4, 5 & 10)
+            </span>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '4px 10px', fontSize: 11.5 }}
+              onClick={async () => {
+                await navigator.clipboard.writeText(keywordIdeas.map((idea) => idea.keyword).join('\n'));
+                setBusyMsg(`Copied ${keywordIdeas.length} keywords. Paste into Chrome Extension Guided Queue to verify live.`);
+              }}
+            >
+              Copy All ({keywordIdeas.length})
+            </button>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {keywordIdeas.map((idea) => (

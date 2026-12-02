@@ -9,7 +9,7 @@
   <body>
     <header class="header">
       <div class="brand">Fiverr Pro Studio</div>
-      <div class="sub">Logged-out Real Fiverr Search Scanner (Zero Guesswork)</div>
+      <div class="sub">Logged-out Real Fiverr Search Scanner &amp; Sweet Spot Sorter</div>
     </header>
 
     <main class="container">
@@ -25,10 +25,31 @@
       </section>
 
       <section class="card">
-        <div class="label">Quick Search on Fiverr (Open in Current Tab)</div>
+        <div class="label">Quick Search on Fiverr (Current Tab)</div>
         <div class="row">
           <input id="searchQuery" class="input" type="text" placeholder="Type long-tail Fiverr query..." />
           <button id="goSearchBtn" class="btn" type="button">Search</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="status-line">
+          <label class="label" for="queueInput" style="margin: 0">Guided Keyword Queue (Click-by-Click)</label>
+          <span id="queueProgress" class="badge">0 / 0</span>
+        </div>
+        <textarea
+          id="queueInput"
+          class="textarea"
+          rows="3"
+          placeholder="Paste Gemini or Studio keywords (one per line or comma-separated)..."
+        ></textarea>
+        <div class="row">
+          <button id="loadQueueBtn" class="btn" type="button">Load Queue</button>
+          <button id="nextQueueBtn" class="btn btn-primary" type="button" disabled>Next Keyword ↗</button>
+          <button id="clearQueueBtn" class="btn" type="button">Clear</button>
+        </div>
+        <div id="queueHint" class="hint">
+          Opens one keyword per click in your real Chrome tab (no background bots). Auto-sorts 500–3,500 gigs into Winners.
         </div>
       </section>
 
@@ -48,11 +69,24 @@
       </section>
 
       <section class="card">
+        <div class="status-line">
+          <strong id="winnersHeader">Sweet Spot Winners (500–3,500)</strong>
+          <span id="reviewedCountBadge" class="badge">0 checked</span>
+        </div>
+        <div class="row" style="margin-top: 4px; margin-bottom: 6px">
+          <button id="copyWinnersBtn" class="btn btn-sm" type="button" disabled>Copy Winners</button>
+          <button id="syncWinnersBtn" class="btn btn-sm btn-primary" type="button" disabled>Sync Pending</button>
+          <button id="clearWinnersBtn" class="btn btn-sm" type="button" disabled>Reset</button>
+        </div>
+        <div id="winnersList" class="winner-list">No 500–3,500 winners captured yet.</div>
+      </section>
+
+      <section class="card">
         <div class="label">Live Fiverr Autocomplete Suggestions (On Page)</div>
         <div id="suggestionsList" class="chips">Open Fiverr search and type in the search bar to see live buyer suggestions here.</div>
       </section>
     </main>
 
-    <script src="sidepanel.js"></script>
+    <script type="module" src="sidepanel.js"></script>
   </body>
 </html>
