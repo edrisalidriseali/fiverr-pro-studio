@@ -27,14 +27,17 @@ const DEFAULT_DRAFT: GigDraftInput = {
     'tailwind website'
   ],
   description:
-    'Need a high-converting nextjs landing page that loads in under a second and turns SaaS visitors into booked demos? Slow, cluttered templates hurt conversion rates and search rankings.\n\n' +
-    'With production experience building modern SaaS storefronts and product launches, I craft a custom, mobile-first nextjs landing page engineered for speed and clarity:\n' +
-    '- Clean modular React component architecture styled cleanly for every breakpoint\n' +
-    '- Core Web Vitals tuning, lightweight media loading, and crisp layout hierarchy\n' +
-    '- Semantic SEO metadata, OpenGraph tags, and structured sections that convert\n' +
-    '- Smooth lead-capture forms, analytics hooks, and clean deployment-ready source code\n\n' +
-    'You receive transparent milestone updates, thorough cross-browser quality testing, and clear handoff documentation so your marketing team can ship edits effortlessly.\n\n' +
-    'Message me before ordering to scope your nextjs landing page timeline and deliverables.',
+    'Need a high-converting nextjs landing page that loads rapidly and turns SaaS visitors into booked demos? Slow, cluttered templates hurt conversion rates, waste ad spend, and hold back search visibility.\n\n' +
+    'With hands-on production experience building modern SaaS storefronts, waitlists, and B2B product launches, I design and engineer clean web interfaces tailored to how real buyers evaluate trust within seconds.\n\n' +
+    'Why founders choose this nextjs landing page workflow:\n' +
+    '- Focused discovery review aligning your offer, headline hierarchy, social proof, and pricing clarity before writing code\n' +
+    '- Clean modular React architecture built with strict responsive styling across desktop, tablet, and mobile breakpoints\n' +
+    '- Core Web Vitals optimization, lightweight media delivery, clean semantic headings, and fast first-contentful paint\n' +
+    '- Conversion-tested hero messaging, comparison tables, FAQ accordions, and frictionless lead-capture forms\n' +
+    '- Analytics integration, OpenGraph metadata, clean repository structure, and thorough cross-browser quality verification\n\n' +
+    'Every tier includes clear milestone progress previews so you never wait blindly for final delivery. Whether you need an MVP validation single-pager, a full multi-section SaaS launch funnel, or a complete multi-page marketing site with CMS integration, each section is crafted to read clearly and convert consistently.\n\n' +
+    'You also receive well-organized source files, deployment readiness checks, and concise handoff documentation so your team can update copy or launch campaigns effortlessly.\n\n' +
+    'Message me before ordering to scope your nextjs landing page timeline, goals, and deliverables cleanly.',
   packages: [
     { tier: 'basic', title: 'Starter nextjs landing page', description: '1-section responsive hero + CTA', deliveryDays: 2, priceUsd: 50 },
     { tier: 'standard', title: 'Growth nextjs landing page', description: '5-section SaaS page + animations', deliveryDays: 4, priceUsd: 120 },

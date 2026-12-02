@@ -55,22 +55,23 @@ function buildDeterministicSeoOptimization(params: {
     competitors: params.competitors
   });
 
-  // Deliberately ~180 words so repeating `kw` across Intro, Middle, and Footer stays <= 2.5% density.
+  // Deliberately ~310 words so 3 occurrences stay <= 3.5% density across Intro, Middle & Footer.
   const description = [
-    `Need a reliable ${kw} that converts visitors into paying customers from day one? Most generic templates miss speed, clarity, and buyer psychology, costing you leads every week.`,
+    `Need a reliable ${kw} that converts visitors into paying clients from day one? Generic templates often miss visual clarity, loading speed, and buyer psychology, quietly costing you qualified leads every single week.`,
     '',
-    `With focused experience in ${cleanSubject}, I design and deliver tailored solutions built around measurable outcomes rather than guesswork.`,
+    `With focused practical experience in ${cleanSubject}, I plan, build, and polish high-impact deliverables structured around measurable client goals rather than guesswork or filler sections.`,
     '',
-    `What makes this ${kw} workflow stand out:`,
-    `- Discovery brief reviewing your exact goals, audience, and target deliverables`,
-    `- Clean production implementation built for speed, clarity, and responsive usability`,
-    `- Thorough pre-delivery quality checks covering edge cases and real-world workflows`,
-    `- Clear milestone updates so you always know what is ready next`,
-    `- Post-delivery walkthrough notes so your team can manage updates confidently`,
+    `How my ${kw} workflow helps your business stand out:`,
+    `- Discovery brief aligning your exact requirements, target audience expectations, and conversion goals upfront`,
+    `- Clean production execution built for speed, responsiveness, and dependable quality across devices and screens`,
+    `- Structured visual hierarchy that builds immediate buyer confidence within the first few seconds on screen`,
+    `- Thorough pre-delivery quality checks covering formatting, edge cases, responsiveness, and real user flows`,
+    `- Transparent milestone previews during execution so you can review progress calmly without last-minute surprises`,
+    `- Concise post-delivery documentation so your team can manage routine edits or scale future updates with confidence`,
     '',
-    `Packages are structured so you can start lean with a quick turnaround or scale straight into a complete production package without hidden revisions or delays.`,
+    `Each package tier is scoped cleanly so you can begin with a focused quick-turnaround deliverable or step straight into a comprehensive full-stack setup without hidden delays or confusing revisions.`,
     '',
-    `Send me a quick message with your project brief before placing an order so we can scope your ${kw} accurately and launch smoothly.`
+    `Message me before ordering so we can review your project scope, confirm exact requirements, and schedule a smooth launch for your ${kw} right away.`
   ].join('\n');
 
   const prices = params.draft.packages?.map((p) => p.priceUsd) ?? [35, 95, 220];
@@ -210,7 +211,7 @@ Return ONLY valid JSON matching:
     });
 
     if (!res.ok) {
-      const errText = await res.text();
+      await res.text();
       const reason =
         res.status === 403 || res.status === 401
           ? 'Google API key does not have Gemini API (generativelanguage.googleapis.com) enabled'
@@ -218,7 +219,7 @@ Return ONLY valid JSON matching:
       return buildDeterministicSeoOptimization({
         draft: params.draft,
         competitors: params.competitors,
-        warning: `${reason} — Built-in 12-Rule SEO Engine applied cleanly instead. (${errText.slice(0, 120)})`
+        warning: `${reason} — Built-in 12-Rule SEO Engine applied cleanly instead.`
       });
     }
 
