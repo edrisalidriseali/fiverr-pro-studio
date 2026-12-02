@@ -1,0 +1,158 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 12px;
+  font-size: 13px;
+  background: Canvas;
+  color: CanvasText;
+}
+
+.header {
+  margin-bottom: 12px;
+  border-bottom: 1px solid GrayText;
+  padding-bottom: 8px;
+}
+
+.brand {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1dbf73;
+}
+
+.sub {
+  font-size: 11.5px;
+  opacity: 0.75;
+}
+
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card {
+  border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  margin: 6px 0 4px;
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  background: Canvas;
+  color: CanvasText;
+  font-size: 12.5px;
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.btn {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  background: transparent;
+  color: CanvasText;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-primary {
+  background: #1dbf73;
+  color: #ffffff;
+  border-color: #1dbf73;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.full {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.status-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, CanvasText 12%, transparent);
+}
+
+.badge-pass {
+  background: #1dbf73;
+  color: #fff;
+}
+
+.badge-warn {
+  background: #d97706;
+  color: #fff;
+}
+
+.badge-fail {
+  background: #dc2626;
+  color: #fff;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 11.5px;
+}
+
+.chip-btn {
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  background: transparent;
+  color: CanvasText;
+  cursor: pointer;
+  font-size: 11.5px;
+}
+
+.msg {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #1dbf73;
+}

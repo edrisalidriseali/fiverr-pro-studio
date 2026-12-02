@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Fiverr Pro Studio — Live Search Companion",
+  "version": "1.0.0",
+  "description": "Reads real Fiverr competition counts (500–3,500 Sweet Spot), 0–2 review winners, Orders in Queue & live Search Autocomplete without a Fiverr login.",
+  "action": {
+    "default_title": "Open Fiverr Pro Studio Live Scanner"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "sidePanel",
+    "tabs",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.fiverr.com/*",
+    "https://fiverr-pro-studio.onrender.com/*",
+    "http://127.0.0.1:4000/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://www.fiverr.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

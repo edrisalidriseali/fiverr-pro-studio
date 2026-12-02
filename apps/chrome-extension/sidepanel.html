@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fiverr Pro Studio — Live Scanner</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand">Fiverr Pro Studio</div>
+      <div class="sub">Logged-out Real Fiverr Search Scanner (Zero Guesswork)</div>
+    </header>
+
+    <main class="container">
+      <section class="card">
+        <label class="label" for="studioUrl">Studio Backend URL</label>
+        <input id="studioUrl" class="input" type="url" value="https://fiverr-pro-studio.onrender.com" />
+        <label class="label" for="skillCategory">Active Skill Category</label>
+        <input id="skillCategory" class="input" type="text" value="web-development" />
+        <div class="row">
+          <button id="scanBtn" class="btn btn-primary" type="button">Scan Active Fiverr Tab</button>
+          <a class="btn" href="https://fiverr-pro-studio.onrender.com" target="_blank" rel="noopener noreferrer">Open Studio ↗</a>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="label">Quick Search on Fiverr (Open in Current Tab)</div>
+        <div class="row">
+          <input id="searchQuery" class="input" type="text" placeholder="Type long-tail Fiverr query..." />
+          <button id="goSearchBtn" class="btn" type="button">Search</button>
+        </div>
+      </section>
+
+      <section id="resultCard" class="card">
+        <div class="status-line">
+          <strong id="scannedKw">No scan yet</strong>
+          <span id="verdictBadge" class="badge">Waiting</span>
+        </div>
+        <div class="metrics">
+          <div><span>Total Gigs:</span> <strong id="totalGigsVal">—</strong></div>
+          <div><span>0–2 Review Page-1:</span> <strong id="lowRevVal">—</strong></div>
+          <div><span>Orders in Queue:</span> <strong id="queueVal">—</strong></div>
+          <div><span>Scanned Cards:</span> <strong id="cardsVal">—</strong></div>
+        </div>
+        <button id="syncBtn" class="btn btn-primary full" type="button" disabled>Sync Real Data to Studio</button>
+        <div id="syncMsg" class="msg"></div>
+      </section>
+
+      <section class="card">
+        <div class="label">Live Fiverr Autocomplete Suggestions (On Page)</div>
+        <div id="suggestionsList" class="chips">Open Fiverr search and type in the search bar to see live buyer suggestions here.</div>
+      </section>
+    </main>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>
