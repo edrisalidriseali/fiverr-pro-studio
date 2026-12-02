@@ -1,0 +1,25 @@
+name: Fiverr Pro Studio 24/7 Audit Cron
+
+on:
+  schedule:
+    # Runs every 30 minutes as a free backup trigger for Render Free Tier + IMAP checks
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger backend scheduled audit
+        env:
+          BACKEND_AUDIT_URL: ${{ secrets.BACKEND_AUDIT_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$BACKEND_AUDIT_URL" ]; then
+            echo "BACKEND_AUDIT_URL secret not set yet; skipping."
+            exit 0
+          fi
+          curl -fsS -X POST "$BACKEND_AUDIT_URL" \
+            -H "Content-Type: application/json" \
+            -H "x-cron-secret: $CRON_SECRET" \
+            -d '{"checkImap":true}'

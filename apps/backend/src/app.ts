@@ -1,0 +1,471 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  SKILL_PRESETS,
+  analyzeCompetitorGap,
+  auditGigSeo,
+  diagnoseGigRotation,
+  evaluateKeyword,
+  recommendTags,
+  resolveSkillPreset,
+  type CompetitorGigSnapshot,
+  type GigDraftInput,
+  type SkillCategoryId,
+  type SubNicheAngle
+} from '@fiverr-pro-studio/seo-engine';
+import type { AppConfig } from './config.js';
+import type { StudioRepository } from './db/repository.js';
+import { optimizeGigWithGemini } from './services/geminiClient.js';
+import { sendStructuredEmailAlert } from './services/emailNotifier.js';
+import { sendWhatsAppAlert } from './services/whatsappNotifier.js';
+import { runScheduledAudit } from './workers/auditWorker.js';
+
+function maskEmail(email: string): string {
+  const trimmed = email.trim();
+  if (!trimmed || !trimmed.includes('@')) return '';
+  const [local, domain] = trimmed.split('@');
+  const prefix = local.slice(0, Math.min(2, local.length));
+  return `${prefix}***@${domain}`;
+}
+
+function maskPhone(phone: string): string {
+  const trimmed = phone.trim();
+  if (trimmed.length <= 5) return trimmed ? '***' : '';
+  return `${trimmed.slice(0, 4)}***${trimmed.slice(-3)}`;
+}
+
+export function buildApp(params: {
+  config: AppConfig;
+  repo: StudioRepository;
+  dbMode: 'postgres' | 'supabase_rest' | 'local_json';
+}): FastifyInstance {
+  const { config, repo, dbMode } = params;
+  const app = Fastify({ logger: false });
+  const rateBuckets = new Map<string, number[]>();
+
+  const consumeRateLimit = (bucketKey: string, maxRequests = 8, windowMs = 10 * 60 * 1000): boolean => {
+    const now = Date.now();
+    const hits = (rateBuckets.get(bucketKey) ?? []).filter((ts) => now - ts < windowMs);
+    if (hits.length >= maxRequests) {
+      rateBuckets.set(bucketKey, hits);
+      return false;
+    }
+    hits.push(now);
+    rateBuckets.set(bucketKey, hits);
+    return true;
+  };
+
+  // Basic CORS headers so standalone Web UI / optional Bookmarklet can call backend
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('Access-Control-Allow-Origin', '*');
+    reply.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+    reply.header('Access-Control-Allow-Headers', 'Content-Type,Authorization,x-cron-secret');
+    if (request.method === 'OPTIONS') {
+      return reply.code(204).send();
+    }
+  });
+
+  app.get('/health', async () => ({
+    status: 'ok',
+    service: 'fiverr-pro-studio-backend',
+    dbMode,
+    timestamp: new Date().toISOString()
+  }));
+
+  app.get('/api/skills', async () => {
+    const state = repo.getState();
+    return {
+      builtInPresets: Object.values(SKILL_PRESETS),
+      customSkills: state.customSkills.map((s) => resolveSkillPreset(s))
+    };
+  });
+
+  app.post<{ Body: { name: string } }>('/api/skills/custom', async (request, reply) => {
+    const name = request.body?.name?.trim();
+    if (!name) return reply.code(400).send({ error: 'Skill name is required.' });
+    const customSkills = await repo.addCustomSkill(name);
+    return { customSkills, preset: resolveSkillPreset(name) };
+  });
+
+  app.get('/api/gigs', async () => ({
+    gigs: repo.getState().gigs
+  }));
+
+  app.post<{
+    Body: GigDraftInput & {
+      subSkillName?: string;
+      slotRole?: 'core_1' | 'core_2' | 'core_3' | 'reserve_4' | 'archived';
+      subNicheAngle?: SubNicheAngle;
+      fiverrUrl?: string;
+      publishedAt?: string;
+    };
+  }>('/api/gigs', async (request, reply) => {
+    const body = request.body;
+    if (!body?.title || !body?.primaryKeyword) {
+      return reply.code(400).send({ error: 'title and primaryKeyword are required.' });
+    }
+
+    const audit = auditGigSeo(body);
+    const recommendedTags = recommendTags({
+      skillCategory: body.skillCategory || 'general',
+      primaryKeyword: body.primaryKeyword,
+      title: body.title
+    });
+
+    const gig = await repo.createGig({
+      skillCategory: body.skillCategory || 'general',
+      subSkillName: body.subSkillName || body.primaryKeyword,
+      slotRole: body.slotRole ?? 'core_1',
+      subNicheAngle: body.subNicheAngle ?? 'service_plus_platform',
+      fiverrUrl: body.fiverrUrl,
+      publishedAt: body.publishedAt,
+      initialVersion: {
+        ...body,
+        source: 'manual',
+        recommendedTags,
+        audit
+      }
+    });
+
+    return reply.code(201).send({ gig });
+  });
+
+  app.post<{
+    Params: { id: string };
+    Body: GigDraftInput & { source?: 'manual' | 'fiverr_sync' | 'gemini_ai' };
+  }>('/api/gigs/:id/versions', async (request, reply) => {
+    const gig = repo.getGigById(request.params.id);
+    if (!gig) return reply.code(404).send({ error: 'Gig not found.' });
+
+    const body = request.body;
+    const audit = auditGigSeo(body);
+    const kwRecord = repo
+      .getState()
+      .keywords.find((k) => k.keyword.toLowerCase() === body.primaryKeyword.toLowerCase());
+
+    const recommendedTags = recommendTags({
+      skillCategory: body.skillCategory || gig.skillCategory,
+      primaryKeyword: body.primaryKeyword,
+      title: body.title,
+      competitors: kwRecord?.competitors
+    });
+
+    const version = await repo.addGigVersion(gig.id, {
+      ...body,
+      source: body.source ?? 'manual',
+      recommendedTags,
+      audit
+    });
+
+    return reply.code(201).send({ version });
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/gigs/:id', async (request, reply) => {
+    const deleted = await repo.deleteGig(request.params.id);
+    if (!deleted) return reply.code(404).send({ error: 'Gig not found.' });
+    return { ok: true, id: request.params.id };
+  });
+
+  app.post<{
+    Params: { id: string };
+    Body: { geminiApiKey?: string };
+  }>('/api/gigs/:id/optimize', async (request, reply) => {
+    if (!consumeRateLimit(`optimize:${request.ip}`, 15)) {
+      return reply.code(429).send({ error: 'Optimization rate limit reached. Please try again in a few minutes.' });
+    }
+    const gig = repo.getGigById(request.params.id);
+    if (!gig) return reply.code(404).send({ error: 'Gig not found.' });
+
+    const latest = gig.versions[gig.versions.length - 1];
+    const kwRecord = repo
+      .getState()
+      .keywords.find((k) => k.keyword.toLowerCase() === latest.primaryKeyword.toLowerCase());
+
+    try {
+      const optimized = await optimizeGigWithGemini({
+        apiKey: request.body?.geminiApiKey || config.geminiApiKey,
+        model: config.geminiModel,
+        draft: latest,
+        competitors: kwRecord?.competitors
+      });
+
+      const savedVersion = await repo.addGigVersion(gig.id, {
+        skillCategory: latest.skillCategory,
+        subSkillName: latest.subSkillName,
+        subNicheAngle: latest.subNicheAngle,
+        title: optimized.title,
+        primaryKeyword: optimized.primaryKeyword,
+        tags: optimized.tags,
+        description: optimized.description,
+        packages: optimized.packages,
+        hasGigVideo: latest.hasGigVideo,
+        hasPortfolioPdf: latest.hasPortfolioPdf,
+        source: 'gemini_ai',
+        recommendedTags: optimized.tags,
+        audit: optimized.audit
+      });
+
+      return { optimized, savedVersion };
+    } catch (err) {
+      return reply.code(400).send({
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  });
+
+  app.post<{
+    Body: {
+      skillCategory: SkillCategoryId;
+      mainSubject: string;
+      keyword: string;
+      totalGigs: number;
+      onlineSellersCount?: number;
+      recentOrderVelocity?: 'high' | 'medium' | 'low' | 'unknown';
+      competitors: CompetitorGigSnapshot[];
+      draftTitle?: string;
+      draftTags?: string[];
+    };
+  }>('/api/competitors/ingest', async (request, reply) => {
+    const body = request.body;
+    if (!body?.keyword) {
+      return reply.code(400).send({ error: 'keyword is required.' });
+    }
+
+    const competitors = body.competitors ?? [];
+    const page1LowReviewCount = competitors.filter((c) => c.reviewsCount <= 2).length;
+    const page1OrdersInQueueCount = competitors.reduce((sum, c) => sum + Math.max(0, c.ordersInQueue), 0);
+
+    const evaluation = evaluateKeyword({
+      skillCategory: body.skillCategory || 'general',
+      mainSubject: body.mainSubject || body.keyword,
+      keyword: body.keyword,
+      totalGigs: body.totalGigs ?? competitors.length,
+      onlineSellersCount: body.onlineSellersCount,
+      page1LowReviewCount,
+      page1OrdersInQueueCount,
+      recentOrderVelocity: body.recentOrderVelocity
+    });
+
+    const gapReport = analyzeCompetitorGap({
+      skillCategory: body.skillCategory || 'general',
+      keyword: body.keyword,
+      draftTitle: body.draftTitle,
+      draftTags: body.draftTags,
+      competitors
+    });
+
+    const record = await repo.upsertKeywordResearch({
+      skillCategory: body.skillCategory || 'general',
+      mainSubject: body.mainSubject || body.keyword,
+      keyword: body.keyword,
+      totalGigs: body.totalGigs ?? competitors.length,
+      onlineSellersCount: body.onlineSellersCount,
+      evaluation,
+      competitors,
+      gapReport
+    });
+
+    return reply.code(201).send({ record });
+  });
+
+  app.post<{
+    Params: { id: string };
+    Body: { capturedAt?: string; impressions: number; clicks: number; orders: number };
+  }>('/api/gigs/:id/analytics', async (request, reply) => {
+    const gig = repo.getGigById(request.params.id);
+    if (!gig) return reply.code(404).send({ error: 'Gig not found.' });
+
+    const snap = {
+      capturedAt: request.body.capturedAt ?? new Date().toISOString(),
+      impressions: Number(request.body.impressions ?? 0),
+      clicks: Number(request.body.clicks ?? 0),
+      orders: Number(request.body.orders ?? 0)
+    };
+
+    const nextSnapshots = [...gig.analytics, snap];
+    const diagnosis = diagnoseGigRotation({
+      publishedAt: gig.publishedAt,
+      snapshots: nextSnapshots
+    });
+
+    const updatedGig = await repo.addAnalyticsSnapshot(gig.id, snap, diagnosis);
+    return { gig: updatedGig, diagnosis };
+  });
+
+  app.get('/api/reports/daily', async () => {
+    const state = repo.getState();
+    const gigSummaries = state.gigs.map((g) => {
+      const latestVer = g.versions[g.versions.length - 1];
+      const latestSnap = g.analytics[g.analytics.length - 1];
+      const matchedKeyword = state.keywords.find(
+        (k) => k.keyword.toLowerCase() === latestVer?.primaryKeyword.toLowerCase()
+      );
+      return {
+        id: g.id,
+        skillCategory: g.skillCategory,
+        subSkillName: g.subSkillName,
+        slotRole: g.slotRole,
+        status: g.status,
+        sections: {
+          title: latestVer?.title ?? '',
+          tags: latestVer?.tags ?? [],
+          recommendedTags: latestVer?.recommendedTags ?? [],
+          description: latestVer?.description ?? '',
+          packages: latestVer?.packages ?? []
+        },
+        seoScore: latestVer?.audit.score ?? 0,
+        seoGrade: latestVer?.audit.grade ?? 'D',
+        latestAnalytics: latestSnap ?? null,
+        diagnosis: g.lastDiagnosis ?? null,
+        competitorBenchmark: matchedKeyword?.gapReport ?? null
+      };
+    });
+
+    return {
+      generatedAt: new Date().toISOString(),
+      gigs: gigSummaries,
+      keywords: state.keywords,
+      openAlerts: state.alerts.filter((a) => !a.isResolved),
+      inboxEvents: state.inboxEvents.slice(0, 20)
+    };
+  });
+
+  app.get('/api/settings/notifications', async () => {
+    const raw = repo.getState().notificationSettings;
+    return {
+      settings: {
+        ...raw,
+        alertEmail: maskEmail(raw.alertEmail),
+        whatsappPhone: maskPhone(raw.whatsappPhone)
+      }
+    };
+  });
+
+  app.put<{
+    Body: Partial<ReturnType<StudioRepository['getState']>['notificationSettings']>;
+  }>('/api/settings/notifications', async (request) => {
+    const incoming = { ...(request.body ?? {}) };
+    if (!incoming.alertEmail || incoming.alertEmail.includes('*')) {
+      delete incoming.alertEmail;
+    }
+    if (!incoming.whatsappPhone || incoming.whatsappPhone.includes('*')) {
+      delete incoming.whatsappPhone;
+    }
+    const updated = await repo.updateNotificationSettings(incoming);
+    return {
+      settings: {
+        ...updated,
+        alertEmail: maskEmail(updated.alertEmail),
+        whatsappPhone: maskPhone(updated.whatsappPhone)
+      }
+    };
+  });
+
+  app.post('/api/alerts/test-email', async (_request, reply) => {
+    if (!consumeRateLimit('alerts:test-email', 6)) {
+      return reply.code(429).send({ sent: false, error: 'Email test rate limit reached. Try again in a few minutes.' });
+    }
+    const settings = repo.getState().notificationSettings;
+    return sendStructuredEmailAlert({
+      config,
+      to: settings.alertEmail || config.alertEmailTo,
+      subject: 'Test Structured Report',
+      summaryLine: 'Your Fiverr Pro Studio Gmail SMTP alert pipeline is working.',
+      sections: [
+        { heading: 'Sample Title Card', body: 'I will build a fast responsive Next.js SaaS landing page' },
+        { heading: 'Sample 5 Tags', body: 'nextjs landing page, nextjs developer, saas website, react landing, tailwind ui' }
+      ]
+    });
+  });
+
+  app.post('/api/alerts/test-whatsapp', async (_request, reply) => {
+    if (!consumeRateLimit('alerts:test-whatsapp', 6)) {
+      return reply.code(429).send({ sent: false, provider: config.whatsappProvider, error: 'WhatsApp test rate limit reached. Try again in a few minutes.' });
+    }
+    const settings = repo.getState().notificationSettings;
+    return sendWhatsAppAlert({
+      config,
+      toPhone: settings.whatsappPhone || config.whatsappToPhone,
+      provider: settings.whatsappProvider,
+      headline: 'Test Alert',
+      body: 'Your Fiverr Pro Studio WhatsApp alert pipeline is connected.'
+    });
+  });
+
+  app.post<{ Body: { checkImap?: boolean } }>('/api/audit/run', async (request, reply) => {
+    if (!consumeRateLimit('audit:run-now', 6)) {
+      return reply.code(429).send({ error: 'Audit rate limit reached. Please wait a few minutes.' });
+    }
+    const summary = await runScheduledAudit({
+      config,
+      repo,
+      checkImap: Boolean(request.body?.checkImap)
+    });
+    return { ok: true, summary };
+  });
+
+  app.post<{ Body: { checkImap?: boolean } }>('/api/cron/run-audit', async (request, reply) => {
+    const secretHeader = request.headers['x-cron-secret'];
+    if (config.cronSecret && config.cronSecret !== 'change_this_cron_secret_before_deploy') {
+      if (secretHeader !== config.cronSecret) {
+        return reply.code(401).send({ error: 'Unauthorized cron trigger.' });
+      }
+    }
+
+    const summary = await runScheduledAudit({
+      config,
+      repo,
+      checkImap: Boolean(request.body?.checkImap)
+    });
+    return { ok: true, summary };
+  });
+
+  app.get('/api/export', async () => {
+    const state = repo.getState();
+    return {
+      ...state,
+      notificationSettings: {
+        ...state.notificationSettings,
+        alertEmail: maskEmail(state.notificationSettings.alertEmail),
+        whatsappPhone: maskPhone(state.notificationSettings.whatsappPhone)
+      }
+    };
+  });
+
+  // Serve built React Web Dashboard (apps/web/dist) on same origin when present
+  const webDistDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+  const staticMime: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png'
+  };
+
+  app.get('/assets/*', async (request, reply) => {
+    const cleanRel = request.url.split('?')[0].replace(/^\/+/, '');
+    const resolved = path.resolve(webDistDir, cleanRel);
+    if (!resolved.startsWith(webDistDir)) return reply.code(403).send({ error: 'Forbidden' });
+    try {
+      const content = await fs.readFile(resolved);
+      const ext = path.extname(resolved);
+      return reply.type(staticMime[ext] ?? 'application/octet-stream').send(content);
+    } catch {
+      return reply.code(404).send({ error: 'Asset not found' });
+    }
+  });
+
+  app.get('/', async (_request, reply) => {
+    try {
+      const html = await fs.readFile(path.join(webDistDir, 'index.html'), 'utf8');
+      return reply.type('text/html; charset=utf-8').send(html);
+    } catch {
+      return reply.type('text/plain').send('Fiverr Pro Studio Backend API running. Build apps/web to serve dashboard.');
+    }
+  });
+
+  return app;
+}

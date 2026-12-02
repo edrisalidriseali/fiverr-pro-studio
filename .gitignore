@@ -1,0 +1,22 @@
+# Secrets & Environment Variables (NEVER commit!)
+.env
+.env.*
+!.env.example
+
+# Dependencies & Build Outputs
+node_modules/
+dist/
+dist-tests/
+build/
+coverage/
+.turbo/
+apps/backend/data/
+apps/data/
+**/data/studio-db.json
+
+# Logs & OS Files
+*.log
+*.tsbuildinfo
+npm-debug.log*
+.DS_Store
+Thumbs.db

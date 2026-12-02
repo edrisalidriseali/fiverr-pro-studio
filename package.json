@@ -1,0 +1,19 @@
+{
+  "name": "fiverr-pro-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fiverr Pro Studio - Universal Multi-Skill Fiverr Gig SEO, Competitor Gap & 24/7 Alert Monorepo",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "tsc -b",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

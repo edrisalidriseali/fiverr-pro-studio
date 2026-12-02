@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist-tests"
+  },
+  "references": [
+    { "path": "../../packages/seo-engine" }
+  ],
+  "include": ["src/**/*.ts", "tests/**/*.ts"]
+}
