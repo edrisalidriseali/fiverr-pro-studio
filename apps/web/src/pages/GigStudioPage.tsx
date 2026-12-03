@@ -4,11 +4,11 @@ import {
   addGigVersionOnBackend,
   auditGigSeo,
   buildEmptyDraftForSkill,
-  buildStarterDraftForSkill,
   completeVerifiedPipeline,
   createGigOnBackend,
   deleteGigOnBackend,
   extractTagPool,
+  fetchFreeKeywordIdeas,
   generateSubNicheKeywords,
   optimizeGigOnBackend,
   recommendTags,
@@ -38,10 +38,9 @@ export function GigStudioPage(props: {
   const [errorMsg, setErrorMsg] = useState('');
   const [promoPosts, setPromoPosts] = useState<{ linkedinGroup: string; facebookCommunity: string } | null>(null);
 
-  // Verified Live Fiverr Market Pipeline State
-  const [seedKeyword, setSeedKeyword] = useState('');
-  const [candidateCount, setCandidateCount] = useState(20);
-  const [maxGigsPerSearch, setMaxGigsPerSearch] = useState(15);
+  // Unified Keyword Discovery & Verification State
+  const [candidateCount, setCandidateCount] = useState(6);
+  const [maxGigsPerSearch, setMaxGigsPerSearch] = useState(10);
   const [maxCompetitionGigs, setMaxCompetitionGigs] = useState(1000);
   const [pipelineRunId, setPipelineRunId] = useState('');
   const [pipelineCandidates, setPipelineCandidates] = useState<string[]>([]);
@@ -49,15 +48,11 @@ export function GigStudioPage(props: {
   const [pipelinePolling, setPipelinePolling] = useState(false);
   const [pipelineStatusMsg, setPipelineStatusMsg] = useState('');
   const [verifiedLongTail, setVerifiedLongTail] = useState<VerifiedPipelineLongTail[]>([]);
+  const [suggestedIdeas, setSuggestedIdeas] = useState<string[]>([]);
   const [rejectedCount, setRejectedCount] = useState(0);
 
   const selectedGig = props.gigs.find((g) => g.id === selectedGigId);
   const audit = useMemo(() => auditGigSeo(draft), [draft]);
-  const activeSeedText = (seedKeyword.trim() || draft.primaryKeyword.trim());
-  const keywordIdeas = useMemo(() => {
-    if (!activeSeedText) return [];
-    return generateSubNicheKeywords({ skillCategory: draft.skillCategory, seedKeyword: activeSeedText });
-  }, [draft.skillCategory, activeSeedText]);
   const tagPool = useMemo(() => {
     if (!draft.primaryKeyword.trim() && pipelineShortTags.length === 0) return [];
     const matchedKw = props.keywords.find(
@@ -84,10 +79,10 @@ export function GigStudioPage(props: {
   const resetEditorToBlank = (skillCategory = draft.skillCategory) => {
     setSelectedGigId('');
     setDraft(buildEmptyDraftForSkill(skillCategory));
-    setSeedKeyword('');
     setPipelineCandidates([]);
     setPipelineShortTags([]);
     setVerifiedLongTail([]);
+    setSuggestedIdeas([]);
     setRejectedCount(0);
     setPipelineStatusMsg('');
     setPromoPosts(null);
@@ -207,7 +202,7 @@ export function GigStudioPage(props: {
         const res = await completeVerifiedPipeline({
           runId: pipelineRunId,
           skillCategory: draft.skillCategory,
-          seedKeyword,
+          seedKeyword: stripQuotes(draft.primaryKeyword),
           candidateKeywords: pipelineCandidates,
           candidateShortTags: pipelineShortTags,
           maxCompetitionGigs
@@ -232,7 +227,7 @@ export function GigStudioPage(props: {
             }));
             setPromoPosts(res.verifiedDraft.marketingPosts);
             setPipelineStatusMsg(
-              `Verified ${winners.length} winning keywords on Fiverr and generated your optimized gig.`
+              `Verified ${winners.length} low-competition keywords (<= ${maxCompetitionGigs.toLocaleString()} gigs) and built your gig.`
             );
           } else {
             setPipelineStatusMsg(
@@ -241,10 +236,10 @@ export function GigStudioPage(props: {
           }
         } else if (res.status === 'FAILED' || res.status === 'ABORTED' || res.status === 'TIMED-OUT') {
           setPipelinePolling(false);
-          setErrorMsg('Live verification could not complete. Please retry or check engine settings.');
+          setErrorMsg('Live verification could not complete. Check engine settings or verify directly on Fiverr below.');
           setPipelineStatusMsg('');
         } else {
-          setPipelineStatusMsg('Verifying keywords against live Fiverr market...');
+          setPipelineStatusMsg('Checking live Fiverr competition...');
         }
       } catch (err) {
         if (!cancelled) {
@@ -259,36 +254,62 @@ export function GigStudioPage(props: {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [pipelinePolling, pipelineRunId, draft.skillCategory, seedKeyword, pipelineCandidates, pipelineShortTags, maxCompetitionGigs, props]);
+  }, [pipelinePolling, pipelineRunId, draft.skillCategory, draft.primaryKeyword, pipelineCandidates, pipelineShortTags, maxCompetitionGigs, props]);
 
-  const handleStartVerifiedPipeline = async () => {
+  const handleGenerateKeywords = async () => {
+    const cleanSeed = stripQuotes(draft.primaryKeyword);
+    if (!cleanSeed) {
+      setErrorMsg('Enter your micro-niche keyword first (e.g. shopify dawn theme speed).');
+      return;
+    }
     setErrorMsg('');
     setVerifiedLongTail([]);
     setRejectedCount(0);
-    setPipelineStatusMsg('Generating targeted keywords & launching live verification...');
+    setPipelineStatusMsg('Finding buyer keyword ideas & checking live competition...');
+
+    // 1. Always fetch fast free autocomplete + sub-niche ideas first
+    try {
+      const freeRes = await fetchFreeKeywordIdeas({
+        skillCategory: draft.skillCategory,
+        seedKeyword: cleanSeed,
+        keywordCount: candidateCount
+      });
+      setSuggestedIdeas(freeRes.keywords);
+      if (freeRes.shortTags.length > 0) setPipelineShortTags(freeRes.shortTags);
+    } catch {
+      const localIdeas = generateSubNicheKeywords({
+        skillCategory: draft.skillCategory,
+        seedKeyword: cleanSeed
+      })
+        .slice(0, candidateCount)
+        .map((i) => i.keyword);
+      setSuggestedIdeas(localIdeas);
+    }
+
+    // 2. Run live Fiverr competition verification if key is available & has credit
     try {
       const started = await startVerifiedPipeline({
         skillCategory: draft.skillCategory,
-        seedKeyword: stripQuotes(seedKeyword) || stripQuotes(draft.primaryKeyword),
+        seedKeyword: cleanSeed,
         keywordCount: candidateCount,
         maxGigsPerSearch
       });
       setPipelineRunId(started.runId);
       setPipelineCandidates(started.candidateKeywords);
-      setPipelineShortTags(started.candidateShortTags);
+      if (started.candidateShortTags.length > 0) setPipelineShortTags(started.candidateShortTags);
       setPipelinePolling(true);
       setPipelineStatusMsg(
-        `Checking ${started.candidateKeywords.length} keyword candidates live on Fiverr...`
+        `Verifying ${started.candidateKeywords.length} keywords live against <= ${maxCompetitionGigs.toLocaleString()} gig limit...`
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
       setPipelineStatusMsg('');
+      setErrorMsg(err instanceof Error ? err.message : String(err));
     }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* Top Skill & Saved Gig Selector */}
+      {/* Clean Unified 1-Step Studio Controls */}
       <div className="card">
         <div className="grid-3">
           <div>
@@ -362,74 +383,7 @@ export function GigStudioPage(props: {
           </div>
         </div>
 
-        <div className="grid-3" style={{ marginTop: 12 }}>
-          <div>
-            <label className="field-label">{t(props.lang, 'primaryKeywordLabel')}</label>
-            <input
-              className="input"
-              value={draft.primaryKeyword}
-              onChange={(e) => setDraft({ ...draft, primaryKeyword: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="field-label">Sub-Niche Positioning Angle</label>
-            <select
-              className="select"
-              value={draft.subNicheAngle ?? 'service_plus_platform'}
-              onChange={(e) => setDraft({ ...draft, subNicheAngle: e.target.value as SubNicheAngle })}
-            >
-              <option value="service_plus_platform">Service + Specific Platform/Tool</option>
-              <option value="micro_fix">Micro-Problem / Error Fix</option>
-              <option value="bundled_deliverable">Bundled Niche Deliverable</option>
-              <option value="custom_specialty">Custom Specialty</option>
-            </select>
-          </div>
-          <div>
-            <label className="field-label">3+1 Slot Role</label>
-            <select
-              className="select"
-              value={slotRole}
-              onChange={(e) => setSlotRole(e.target.value as ApiGigRecord['slotRole'])}
-            >
-              <option value="core_1">Core 1</option>
-              <option value="core_2">Core 2</option>
-              <option value="core_3">Core 3</option>
-              <option value="reserve_4">Reserve 4 (Upsell Slot)</option>
-            </select>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 14, alignItems: 'center' }}>
-          <button type="button" className="btn btn-primary" onClick={handleGeminiOptimize}>
-            {t(props.lang, 'optimizeGemini')}
-          </button>
-          <button type="button" className="btn" onClick={handleSave}>
-            {t(props.lang, 'saveVersion')}
-          </button>
-          <button type="button" className="btn" onClick={handleRecommendTags}>
-            {t(props.lang, 'autoTags')}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setSelectedGigId('');
-              setDraft(buildStarterDraftForSkill(draft.skillCategory));
-              setBusyMsg(`Loaded 100/100 starter template for ${draft.skillCategory}.`);
-            }}
-          >
-            Load Skill Template
-          </button>
-          {selectedGig && (
-            <button type="button" className="btn" style={{ color: 'var(--danger)' }} onClick={handleDeleteGig}>
-              {t(props.lang, 'deleteGig')}
-            </button>
-          )}
-          {busyMsg && <span style={{ fontSize: 12.5, color: 'var(--accent-strong)' }}>{busyMsg}</span>}
-          {errorMsg && <span style={{ fontSize: 12.5, color: 'var(--danger)' }}>{errorMsg}</span>}
-        </div>
-
-        {/* Live Verified Keyword Research & Gig Builder */}
+        {/* Unified Target Keyword + Filter + Generate Controls */}
         <div
           style={{
             marginTop: 14,
@@ -439,18 +393,14 @@ export function GigStudioPage(props: {
             background: 'var(--surface-muted)'
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <strong>Smart Keyword Research &amp; Gig Builder</strong>
-            <span className="badge badge-pass">Live Market Verified</span>
-          </div>
-          <div className="grid-3" style={{ marginTop: 10 }}>
+          <div className="grid-3">
             <div>
-              <label className="field-label">Micro-Niche Seed Keyword</label>
+              <label className="field-label">Your Niche / Target Keyword</label>
               <input
                 className="input"
-                placeholder="e.g. shopify dawn theme speed optimization"
-                value={seedKeyword}
-                onChange={(e) => setSeedKeyword(e.target.value)}
+                placeholder="e.g. gloriafood restaurant website"
+                value={draft.primaryKeyword}
+                onChange={(e) => setDraft({ ...draft, primaryKeyword: e.target.value })}
               />
             </div>
             <div>
@@ -467,41 +417,63 @@ export function GigStudioPage(props: {
               </select>
             </div>
             <div>
-              <label className="field-label">Scan Candidates &amp; Depth</label>
+              <label className="field-label">Keywords &amp; Scan Depth</label>
               <div style={{ display: 'flex', gap: 6 }}>
                 <select
                   className="select"
                   value={candidateCount}
                   onChange={(e) => setCandidateCount(Number(e.target.value))}
                 >
+                  <option value={6}>6 kws (Quick)</option>
                   <option value={10}>10 kws</option>
                   <option value={20}>20 kws</option>
                   <option value={30}>30 kws</option>
-                  <option value={50}>50 kws</option>
                 </select>
                 <select
                   className="select"
                   value={maxGigsPerSearch}
                   onChange={(e) => setMaxGigsPerSearch(Number(e.target.value))}
                 >
-                  <option value={12}>12/kw</option>
+                  <option value={10}>10/kw</option>
                   <option value={15}>15/kw</option>
                   <option value={24}>24/kw</option>
                 </select>
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginTop: 10 }}>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 12 }}>
             <button
               type="button"
               className="btn btn-primary"
               disabled={pipelinePolling}
-              onClick={handleStartVerifiedPipeline}
+              onClick={handleGenerateKeywords}
             >
-              {pipelinePolling ? 'Verifying Live Market...' : 'Start Research & Build Gig'}
+              {pipelinePolling ? 'Verifying on Fiverr...' : 'Generate Keywords'}
             </button>
-            {pipelineStatusMsg && <span style={{ fontSize: 12.5, color: 'var(--accent-strong)' }}>{pipelineStatusMsg}</span>}
+            <button type="button" className="btn" onClick={handleGeminiOptimize}>
+              Build / Optimize Gig
+            </button>
+            <button type="button" className="btn" onClick={handleRecommendTags}>
+              {t(props.lang, 'autoTags')}
+            </button>
+            <button type="button" className="btn" onClick={handleSave}>
+              {t(props.lang, 'saveVersion')}
+            </button>
+            {selectedGig && (
+              <button type="button" className="btn" style={{ color: 'var(--danger)' }} onClick={handleDeleteGig}>
+                {t(props.lang, 'deleteGig')}
+              </button>
+            )}
           </div>
+
+          {(pipelineStatusMsg || busyMsg || errorMsg) && (
+            <div style={{ marginTop: 8, fontSize: 12.5 }}>
+              {pipelineStatusMsg && <div style={{ color: 'var(--accent-strong)' }}>{pipelineStatusMsg}</div>}
+              {busyMsg && <div style={{ color: 'var(--accent-strong)' }}>{busyMsg}</div>}
+              {errorMsg && <div style={{ color: 'var(--danger)' }}>{errorMsg}</div>}
+            </div>
+          )}
 
           {verifiedLongTail.length > 0 && (
             <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
@@ -538,7 +510,7 @@ export function GigStudioPage(props: {
                       {v.keyword}
                     </button>
                     <span className="badge badge-pass">
-                      {v.isExactTotal ? `${v.totalGigs.toLocaleString()} gigs` : `${v.lowReviewWinnersCount} new-seller wins`}
+                      {v.totalGigs.toLocaleString()} gigs
                       {v.medianPriceUsd ? ` · $${v.medianPriceUsd}` : ''}
                     </span>
                     <a
@@ -547,7 +519,55 @@ export function GigStudioPage(props: {
                       rel="noopener noreferrer"
                       style={{ fontSize: 11, color: 'var(--accent-strong)', textDecoration: 'none' }}
                     >
-                      Check ↗
+                      Fiverr ↗
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {suggestedIdeas.length > 0 && (
+            <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
+                Keyword Candidates (Click keyword to select · Verify on Fiverr free in 1 click):
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {suggestedIdeas.map((kw) => (
+                  <div
+                    key={kw}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '4px 8px',
+                      borderRadius: 6,
+                      background: 'var(--bg)',
+                      border: '1px solid var(--border)',
+                      fontSize: 12
+                    }}
+                  >
+                    <button
+                      type="button"
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--text)',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                        padding: 0
+                      }}
+                      onClick={() => setDraft((prev) => ({ ...prev, primaryKeyword: kw }))}
+                    >
+                      {kw}
+                    </button>
+                    <a
+                      href={`https://www.fiverr.com/search/gigs?query=${encodeURIComponent(kw)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: 11, color: 'var(--accent-strong)', textDecoration: 'none' }}
+                    >
+                      Verify ↗
                     </a>
                   </div>
                 ))}
@@ -556,71 +576,37 @@ export function GigStudioPage(props: {
           )}
         </div>
 
-        {/* Starter Keyword Templates */}
-        <details style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
-          <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-            Starter Keyword Templates ({keywordIdeas.length})
+        <details style={{ marginTop: 10 }}>
+          <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-muted)' }}>
+            Advanced Slot &amp; Angle Settings
           </summary>
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, margin: '8px 0 6px' }}>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Verify each keyword on Fiverr (500–3,500 gigs) before using:
-            </span>
-            <button
-              type="button"
-              className="btn"
-              style={{ padding: '4px 10px', fontSize: 11.5 }}
-              onClick={async () => {
-                await navigator.clipboard.writeText(keywordIdeas.map((idea) => idea.keyword).join('\n'));
-                setBusyMsg(`Copied ${keywordIdeas.length} keywords.`);
-              }}
-            >
-              Copy All ({keywordIdeas.length})
-            </button>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {keywordIdeas.map((idea) => (
-              <div
-                key={idea.keyword}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '4px 8px',
-                  borderRadius: 6,
-                  background: 'var(--surface-muted)',
-                  border: '1px solid var(--border)',
-                  fontSize: 12
-                }}
+          <div className="grid-2" style={{ marginTop: 8 }}>
+            <div>
+              <label className="field-label">Sub-Niche Positioning Angle</label>
+              <select
+                className="select"
+                value={draft.subNicheAngle ?? 'service_plus_platform'}
+                onChange={(e) => setDraft({ ...draft, subNicheAngle: e.target.value as SubNicheAngle })}
               >
-                <button
-                  type="button"
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--text)',
-                    cursor: 'pointer',
-                    fontWeight: 600,
-                    padding: 0
-                  }}
-                  title={`${idea.angleLabel} — Click to test as seed`}
-                  onClick={() => {
-                    setSeedKeyword(idea.keyword);
-                    setBusyMsg(`Loaded "${idea.keyword}" into Verified Research seed box.`);
-                  }}
-                >
-                  {idea.keyword}
-                </button>
-                <a
-                  href={idea.fiverrSearchUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ fontSize: 11, color: 'var(--accent-strong)', textDecoration: 'none' }}
-                  title={idea.targetRule}
-                >
-                  Verify ↗
-                </a>
-              </div>
-            ))}
+                <option value="service_plus_platform">Service + Specific Platform/Tool</option>
+                <option value="micro_fix">Micro-Problem / Error Fix</option>
+                <option value="bundled_deliverable">Bundled Niche Deliverable</option>
+                <option value="custom_specialty">Custom Specialty</option>
+              </select>
+            </div>
+            <div>
+              <label className="field-label">3+1 Slot Role</label>
+              <select
+                className="select"
+                value={slotRole}
+                onChange={(e) => setSlotRole(e.target.value as ApiGigRecord['slotRole'])}
+              >
+                <option value="core_1">Core 1</option>
+                <option value="core_2">Core 2</option>
+                <option value="core_3">Core 3</option>
+                <option value="reserve_4">Reserve 4 (Upsell Slot)</option>
+              </select>
+            </div>
           </div>
         </details>
       </div>

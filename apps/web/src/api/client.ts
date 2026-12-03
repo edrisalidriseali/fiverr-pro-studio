@@ -475,6 +475,26 @@ export interface VerifiedPipelineLongTail {
   extractedTags: string[];
 }
 
+export async function fetchFreeKeywordIdeas(payload: {
+  skillCategory: string;
+  seedKeyword: string;
+  keywordCount?: number;
+}) {
+  const geminiApiKey = getSavedGeminiKey();
+  return apiFetch<{
+    ok: boolean;
+    keywords: string[];
+    shortTags: string[];
+    engine: 'gemini' | 'built_in_seo_engine';
+  }>('/api/pipeline/ideas', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...payload,
+      ...(geminiApiKey ? { geminiApiKey } : {})
+    })
+  });
+}
+
 export async function startVerifiedPipeline(payload: {
   skillCategory: string;
   seedKeyword: string;

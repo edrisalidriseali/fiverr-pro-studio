@@ -66,7 +66,7 @@ export function buildApifyRunInput(params: {
     throw new Error('At least one valid Fiverr keyword is required.');
   }
 
-  const maxItems = Math.max(5, Math.min(100, Number(params.maxGigsPerSearch ?? 24)));
+  const maxItems = Math.max(5, Math.min(50, Number(params.maxGigsPerSearch ?? 10)));
   const slugLower = params.actorSlug.toLowerCase();
 
   if (slugLower.startsWith('datascoutlab~')) {
@@ -242,10 +242,18 @@ export async function startApifyRun(params: {
 
   const json = (await res.json()) as {
     data?: { id: string; status: string; defaultDatasetId: string; actId?: string };
-    error?: { message?: string };
+    error?: { type?: string; message?: string };
   };
 
   if (!res.ok || !json.data) {
+    if (res.status === 402 || json.error?.type === 'not-enough-usage-to-run-paid-actor') {
+      throw new Error(
+        'Live market search credit balance is exhausted. Top up your key in Engine Settings or check keywords directly via Fiverr Quick Capture.'
+      );
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('Invalid or unauthorized Live Market Search key. Update it in Settings.');
+    }
     throw new Error('Could not start live market verification. Check engine settings.');
   }
 

@@ -36,6 +36,46 @@ export interface OptimizedGigOutput {
 
 const BANNED_WORD_REGEX = /\b(rankmath|yoast|ahrefs|semrush|ubersuggest|chatgpt|canva\s*pro)\b/gi;
 
+function stripWrappingQuotes(value: string): string {
+  return value.replace(/^['"“”‘’]+|['"“”‘’]+$/g, '').trim();
+}
+
+async function fetchFreeAutocompletePhrases(seed: string): Promise<string[]> {
+  const clean = stripWrappingQuotes(seed);
+  if (!clean) return [];
+  const queries = [clean, `fiverr ${clean}`, `${clean} service`];
+  const found: string[] = [];
+  const seen = new Set<string>();
+
+  await Promise.all(
+    queries.map(async (q) => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1800);
+        const res = await fetch(
+          `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(q)}`,
+          { signal: controller.signal }
+        );
+        clearTimeout(timer);
+        if (!res.ok) return;
+        const data = (await res.json()) as [string, string[]];
+        if (!Array.isArray(data?.[1])) return;
+        for (const item of data[1]) {
+          const phrase = String(item).replace(/^fiverr\s+/i, '').replace(/\s+/g, ' ').trim();
+          const lower = phrase.toLowerCase();
+          if (phrase.split(/\s+/).length >= 3 && phrase.length <= 70 && !seen.has(lower)) {
+            seen.add(lower);
+            found.push(phrase);
+          }
+        }
+      } catch {
+        // Ignore network timeout/offline gracefully
+      }
+    })
+  );
+  return found.slice(0, 12);
+}
+
 function buildDeterministicSeoOptimization(params: {
   draft: GigDraftInput;
   competitors?: CompetitorGigSnapshot[];
@@ -335,25 +375,32 @@ export async function generateKeywordCandidatesWithGemini(params: {
 }): Promise<CandidateKeywordsResult> {
   const count = Math.max(5, Math.min(100, Number(params.count ?? 20)));
   const excludeKeywords = params.excludeKeywords ?? [];
-  const seed = params.seedKeyword.trim();
+  const seed = stripWrappingQuotes(params.seedKeyword);
+  const autoSuggestions = seed ? await fetchFreeAutocompletePhrases(seed) : [];
 
   if (!params.apiKey.trim()) {
-    return buildFallbackCandidateBatch({
+    const fb = buildFallbackCandidateBatch({
       skillCategory: params.skillCategory,
       seedKeyword: seed,
       count,
       excludeKeywords,
       warning: 'Using Studio keyword engine.'
     });
+    const merged = Array.from(
+      new Set([...autoSuggestions, ...fb.longTailKeywords])
+    ).slice(0, count);
+    return { ...fb, longTailKeywords: merged };
   }
 
   const preset = resolveSkillPreset(params.skillCategory as SkillCategoryId);
   const excludeText = excludeKeywords.slice(-40).join(', ');
+  const realAutoContext = autoSuggestions.length > 0 ? autoSuggestions.join(', ') : 'None';
 
   const prompt = `Act as an expert Fiverr Micro-Niche SEO Researcher for "${preset.label}" (${preset.fiverrCategory}).
 User micro-niche seed: "${seed || preset.subNicheExamples[0]}"
+Real search autocomplete ideas observed: ${realAutoContext}
 
-Generate exactly ${count} ultra-specific Long-Tail Fiverr Buyer Keywords (4 to 6 English words each) likely to have ULTRA-LOW competition on Fiverr (100–1,500 gigs, max 3,500 gigs), plus 10 Short-Tail Fiverr Tag candidates (each <= 20 chars and <= 3 words).
+Generate exactly ${count} ultra-specific Long-Tail Fiverr Buyer Keywords (3 to 5 English words each, combining a specific plugin/theme/platform + specific use-case/deliverable) likely to have LOW competition on Fiverr (100–1,500 gigs, max 3,500 gigs), plus 10 Short-Tail Fiverr Tag candidates (each <= 20 chars and <= 3 words).
 
 Rules:
 1. NEVER output broad 2–3 word 10k–60k gig keywords (like "shopify speed", "shopify speed fix", "wordpress landing page", "nextjs website"). Every keyword MUST combine the user's seed with [Specific Theme/Plugin/Page/Feature] + [Specific Industry or Technical Fix], e.g. "shopify dawn theme lcp speed optimization" or "elementor restaurant booking landing page".

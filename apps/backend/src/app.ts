@@ -425,6 +425,36 @@ export function buildApp(params: {
       skillCategory: SkillCategoryId;
       seedKeyword: string;
       keywordCount?: number;
+      geminiApiKey?: string;
+    };
+  }>('/api/pipeline/ideas', async (request) => {
+    const body = request.body ?? ({} as never);
+    const skillCategory = body.skillCategory || 'general';
+    const seedKeyword = (body.seedKeyword || '').trim();
+    const excludeKeywords = repo.getState().keywords.map((k) => k.keyword);
+    const effectiveGeminiKey = body.geminiApiKey?.trim() || config.geminiApiKey;
+
+    const candidates = await generateKeywordCandidatesWithGemini({
+      apiKey: effectiveGeminiKey,
+      model: config.geminiModel,
+      skillCategory,
+      seedKeyword,
+      count: Math.min(20, Math.max(5, Number(body.keywordCount ?? 8))),
+      excludeKeywords
+    });
+    return {
+      ok: true,
+      keywords: candidates.longTailKeywords,
+      shortTags: candidates.shortTailTags,
+      engine: candidates.engine
+    };
+  });
+
+  app.post<{
+    Body: {
+      skillCategory: SkillCategoryId;
+      seedKeyword: string;
+      keywordCount?: number;
       actorId?: string;
       maxGigsPerSearch?: number;
       includeGigDetails?: boolean;
