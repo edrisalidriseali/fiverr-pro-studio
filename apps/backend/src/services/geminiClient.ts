@@ -43,7 +43,10 @@ function stripWrappingQuotes(value: string): string {
 async function fetchFreeAutocompletePhrases(seed: string): Promise<string[]> {
   const clean = stripWrappingQuotes(seed);
   if (!clean) return [];
-  const queries = [clean, `fiverr ${clean}`, `${clean} service`];
+  const shortCore = clean.split(/\s+/).slice(0, 2).join(' ');
+  const queries = Array.from(
+    new Set([clean, shortCore, `fiverr ${shortCore}`, `${shortCore} service`].filter(Boolean))
+  );
   const found: string[] = [];
   const seen = new Set<string>();
 
@@ -306,31 +309,55 @@ function buildFallbackCandidateBatch(params: {
     seedKeyword: seed
   }).map((c) => c.keyword);
 
-  // Build 4-6 word hyper-specific micro-niche buyer queries anchored to the user's seed
-  const specificContexts = [
-    'core web vitals mobile optimization',
-    'dawn theme mobile optimization',
-    'product page lcp improvement',
-    'checkout page conversion optimization',
-    'elementor mobile responsiveness optimization',
-    'woocommerce product catalog optimization',
-    'for dropshipping ecommerce store',
-    'for saas waitlist website',
-    'for restaurant online ordering',
-    'for real estate booking site',
-    'with schema markup optimization',
-    'remove unused javascript optimization',
-    'lazy load images optimization',
-    'mobile navigation header conversion',
-    'appointment booking funnel integration'
-  ];
-  const seedWords = seed.toLowerCase().split(/\s+/).filter(Boolean);
-  const expanded: string[] = [];
+  // Build complete, domain-compatible 3-5 word buyer phrases anchored cleanly to the user's seed
+  const lowerSeed = seed.toLowerCase();
+  const isShopify = /\bshopify\b/.test(lowerSeed);
+  const isWordPress = /\b(wordpress|wp|elementor|woocommerce)\b/.test(lowerSeed);
+  const coreRoot = seed.split(/\s+/).slice(0, 2).join(' ');
 
-  for (const ctx of specificContexts) {
-    const ctxWords = ctx.split(/\s+/).filter((w) => !seedWords.includes(w));
-    const combined = `${seed} ${ctxWords.join(' ')}`.trim().split(/\s+/).slice(0, 6).join(' ');
-    if (combined.split(/\s+/).length >= 4) expanded.push(combined);
+  const candidateTemplates: string[] = [
+    `${seed} audit`,
+    `${seed} setup`,
+    `${seed} fix`,
+    `${coreRoot} core web vitals`,
+    `${coreRoot} mobile optimization`,
+    `${coreRoot} product page`,
+    `${coreRoot} checkout optimization`,
+    `${coreRoot} image compression`,
+    `${coreRoot} script cleanup`,
+    `${coreRoot} pagespeed 90+`
+  ];
+
+  if (!isWordPress) {
+    candidateTemplates.push(
+      `${coreRoot} dawn theme`,
+      `${coreRoot} dropshipping store`,
+      `${coreRoot} liquid theme`
+    );
+  }
+  if (!isShopify) {
+    candidateTemplates.push(
+      `${coreRoot} elementor landing`,
+      `${coreRoot} woocommerce checkout`,
+      `${coreRoot} restaurant menu`
+    );
+  }
+  if (!isShopify && !isWordPress) {
+    candidateTemplates.push(
+      `${coreRoot} saas waitlist`,
+      `${coreRoot} booking funnel`,
+      `${coreRoot} real estate site`
+    );
+  }
+
+  const expanded: string[] = [];
+  for (const cand of candidateTemplates) {
+    const dedupedWords: string[] = [];
+    for (const w of cand.toLowerCase().split(/\s+/).filter(Boolean)) {
+      if (!dedupedWords.includes(w)) dedupedWords.push(w);
+    }
+    const phrase = dedupedWords.join(' ');
+    if (phrase.split(/\s+/).length >= 3 && phrase.length <= 55) expanded.push(phrase);
   }
   for (const g of generated) {
     if (g.split(/\s+/).length >= 3) expanded.push(g);
