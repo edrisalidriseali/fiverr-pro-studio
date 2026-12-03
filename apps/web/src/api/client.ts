@@ -457,6 +457,89 @@ export async function syncApifyRun(payload: {
   });
 }
 
+export interface VerifiedPipelineLongTail {
+  keyword: string;
+  verifiedStatus: 'sweet_spot' | 'low_competition' | 'winnable_page1';
+  totalGigs: number;
+  isExactTotal: boolean;
+  sampledCount: number;
+  lowReviewWinnersCount: number;
+  medianPriceUsd: number | null;
+  avgDeliveryDays: number | null;
+  extractedTags: string[];
+}
+
+export async function startVerifiedPipeline(payload: {
+  skillCategory: string;
+  seedKeyword: string;
+  keywordCount: number;
+  maxGigsPerSearch?: number;
+  includeGigDetails?: boolean;
+}) {
+  const apifyToken = getSavedApifyToken();
+  const geminiApiKey = getSavedGeminiKey();
+  const actorId = getSavedApifyActor();
+  return apiFetch<{
+    ok: boolean;
+    runId: string;
+    status: string;
+    actorId: string;
+    candidateEngine: 'gemini' | 'built_in_seo_engine';
+    candidateWarning?: string;
+    candidateKeywords: string[];
+    candidateShortTags: string[];
+  }>('/api/pipeline/start', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...payload,
+      actorId,
+      ...(apifyToken ? { apifyToken } : {}),
+      ...(geminiApiKey ? { geminiApiKey } : {})
+    })
+  });
+}
+
+export async function completeVerifiedPipeline(payload: {
+  runId: string;
+  skillCategory: string;
+  seedKeyword: string;
+  candidateKeywords: string[];
+  candidateShortTags: string[];
+}) {
+  const apifyToken = getSavedApifyToken();
+  const geminiApiKey = getSavedGeminiKey();
+  return apiFetch<{
+    ok: boolean;
+    status: string;
+    runId: string;
+    usageTotalUsd?: number;
+    rawItemCount?: number;
+    statusMessage?: string;
+    warning?: string;
+    verifiedLongTail?: VerifiedPipelineLongTail[];
+    rejectedKeywords?: Array<{ keyword: string; totalGigs: number; isExactTotal: boolean; reason: string }>;
+    verifiedShortTailTags?: string[];
+    verifiedDraft?: {
+      title: string;
+      primaryKeyword: string;
+      tags: string[];
+      description: string;
+      packages: GigDraftInput['packages'];
+      marketingPosts: { linkedinGroup: string; facebookCommunity: string };
+      engine: 'gemini' | 'built_in_seo_engine';
+      warning?: string;
+      audit: ReturnType<typeof auditGigSeo>;
+    } | null;
+  }>('/api/pipeline/complete', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...payload,
+      ...(apifyToken ? { apifyToken } : {}),
+      ...(geminiApiKey ? { geminiApiKey } : {})
+    })
+  });
+}
+
 export async function saveNotificationSettings(patch: Partial<NotificationSettings>) {
   return apiFetch<{ settings: NotificationSettings }>('/api/settings/notifications', {
     method: 'PUT',

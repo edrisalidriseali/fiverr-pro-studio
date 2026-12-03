@@ -1,17 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { GigDraftInput, SkillPreset, SubNicheAngle } from '@fiverr-pro-studio/seo-engine';
 import {
   addGigVersionOnBackend,
   auditGigSeo,
   buildStarterDraftForSkill,
+  completeVerifiedPipeline,
   createGigOnBackend,
   deleteGigOnBackend,
   extractTagPool,
   generateSubNicheKeywords,
   optimizeGigOnBackend,
   recommendTags,
+  startVerifiedPipeline,
   type ApiGigRecord,
-  type ApiKeywordRecord
+  type ApiKeywordRecord,
+  type VerifiedPipelineLongTail
 } from '../api/client.js';
 import { CopyButton } from '../components/CopyButton.js';
 import { t, type UiLang } from '../i18n/translations.js';
@@ -33,6 +36,18 @@ export function GigStudioPage(props: {
   const [busyMsg, setBusyMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [promoPosts, setPromoPosts] = useState<{ linkedinGroup: string; facebookCommunity: string } | null>(null);
+
+  // Verified Gemini + Apify Live Fiverr Pipeline State
+  const [seedKeyword, setSeedKeyword] = useState(() => draft.primaryKeyword);
+  const [candidateCount, setCandidateCount] = useState(20);
+  const [maxGigsPerSearch, setMaxGigsPerSearch] = useState(15);
+  const [pipelineRunId, setPipelineRunId] = useState('');
+  const [pipelineCandidates, setPipelineCandidates] = useState<string[]>([]);
+  const [pipelineShortTags, setPipelineShortTags] = useState<string[]>([]);
+  const [pipelinePolling, setPipelinePolling] = useState(false);
+  const [pipelineStatusMsg, setPipelineStatusMsg] = useState('');
+  const [verifiedLongTail, setVerifiedLongTail] = useState<VerifiedPipelineLongTail[]>([]);
+  const [rejectedCount, setRejectedCount] = useState(0);
 
   const selectedGig = props.gigs.find((g) => g.id === selectedGigId);
   const audit = useMemo(() => auditGigSeo(draft), [draft]);
@@ -154,6 +169,93 @@ export function GigStudioPage(props: {
     }
   };
 
+  useEffect(() => {
+    if (!pipelinePolling || !pipelineRunId) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      if (cancelled) return;
+      try {
+        const res = await completeVerifiedPipeline({
+          runId: pipelineRunId,
+          skillCategory: draft.skillCategory,
+          seedKeyword,
+          candidateKeywords: pipelineCandidates,
+          candidateShortTags: pipelineShortTags
+        });
+        if (cancelled) return;
+
+        if (res.status === 'SUCCEEDED') {
+          setPipelinePolling(false);
+          const winners = res.verifiedLongTail ?? [];
+          setVerifiedLongTail(winners);
+          setRejectedCount((res.rejectedKeywords ?? []).length);
+          await props.onRefresh();
+
+          if (res.verifiedDraft) {
+            setDraft((prev) => ({
+              ...prev,
+              title: res.verifiedDraft!.title,
+              primaryKeyword: res.verifiedDraft!.primaryKeyword,
+              tags: res.verifiedDraft!.tags,
+              description: res.verifiedDraft!.description,
+              packages: res.verifiedDraft!.packages
+            }));
+            setPromoPosts(res.verifiedDraft.marketingPosts);
+            setPipelineStatusMsg(
+              `Verified ${winners.length} winning keywords on live Fiverr via Apify ($${(res.usageTotalUsd ?? 0).toFixed(3)}) & built your gig using ${res.verifiedDraft.engine === 'gemini' ? 'Gemini AI' : 'Built-in 12-Rule SEO Engine'}.`
+            );
+          } else {
+            setPipelineStatusMsg(
+              res.warning || `Apify finished (${(res.rejectedKeywords ?? []).length} high-competition filtered out).`
+            );
+          }
+        } else if (res.status === 'FAILED' || res.status === 'ABORTED' || res.status === 'TIMED-OUT') {
+          setPipelinePolling(false);
+          setErrorMsg(`Apify run ${res.status}: ${res.statusMessage || 'Check Apify Console.'}`);
+          setPipelineStatusMsg('');
+        } else {
+          setPipelineStatusMsg(`Step 2/3: Apify searching Fiverr live (${res.status})...`);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setPipelinePolling(false);
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+          setPipelineStatusMsg('');
+        }
+      }
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [pipelinePolling, pipelineRunId, draft.skillCategory, seedKeyword, pipelineCandidates, pipelineShortTags, props]);
+
+  const handleStartVerifiedPipeline = async () => {
+    setErrorMsg('');
+    setVerifiedLongTail([]);
+    setRejectedCount(0);
+    setPipelineStatusMsg('Step 1/3: Generating non-duplicate candidate keywords & starting live Apify verification...');
+    try {
+      const started = await startVerifiedPipeline({
+        skillCategory: draft.skillCategory,
+        seedKeyword: seedKeyword.trim() || draft.primaryKeyword,
+        keywordCount: candidateCount,
+        maxGigsPerSearch
+      });
+      setPipelineRunId(started.runId);
+      setPipelineCandidates(started.candidateKeywords);
+      setPipelineShortTags(started.candidateShortTags);
+      setPipelinePolling(true);
+      setPipelineStatusMsg(
+        `Step 2/3: Generated ${started.candidateKeywords.length} candidates (${started.candidateEngine}). Apify run ${started.runId} is verifying on live Fiverr...${started.candidateWarning ? ` Note: ${started.candidateWarning}` : ''}`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setPipelineStatusMsg('');
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* Top Skill & Saved Gig Selector */}
@@ -167,8 +269,10 @@ export function GigStudioPage(props: {
               onChange={(e) => {
                 const nextSkill = e.target.value;
                 props.onChangeSkill(nextSkill);
+                const nextStarter = buildStarterDraftForSkill(nextSkill);
+                setSeedKeyword(nextStarter.primaryKeyword);
                 if (!selectedGigId) {
-                  setDraft(buildStarterDraftForSkill(nextSkill));
+                  setDraft(nextStarter);
                 } else {
                   setDraft((d) => ({ ...d, skillCategory: nextSkill }));
                 }
@@ -297,11 +401,130 @@ export function GigStudioPage(props: {
           {errorMsg && <span style={{ fontSize: 12.5, color: 'var(--danger)' }}>{errorMsg}</span>}
         </div>
 
-        {/* 12-Video Sub-Niche Buyer Keyword Ideas (Zero Guesswork: Verify 500–3,500 live on Fiverr) */}
-        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700 }}>
-              Long-Tail Sub-Niche Keyword Ideas ({keywordIdeas.length}) — Verify 500–3,500 Gigs on Fiverr (Videos 4, 5 & 10)
+        {/* Live Verified AI + Apify Research Pipeline (Zero Unverified Guesswork) */}
+        <div
+          style={{
+            marginTop: 14,
+            padding: 12,
+            borderRadius: 8,
+            border: '1px solid var(--accent-strong)',
+            background: 'var(--surface-muted)'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <strong>1-Click Verified Research &amp; Gig Builder (Gemini + Apify Live Fiverr)</strong>
+            <span className="badge badge-pass">Only Shows Live Fiverr-Verified Winners</span>
+          </div>
+          <div className="grid-3" style={{ marginTop: 10 }}>
+            <div>
+              <label className="field-label">Micro-Niche Seed Keyword</label>
+              <input
+                className="input"
+                placeholder="e.g. gloriafood wordpress website"
+                value={seedKeyword}
+                onChange={(e) => setSeedKeyword(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="field-label">Keywords to Generate &amp; Verify</label>
+              <select
+                className="select"
+                value={candidateCount}
+                onChange={(e) => setCandidateCount(Number(e.target.value))}
+              >
+                <option value={10}>10 keywords (Low credit ~$0.25)</option>
+                <option value={20}>20 keywords (Balanced ~$0.50)</option>
+                <option value={30}>30 keywords (~$0.75)</option>
+                <option value={50}>50 keywords (~$1.25)</option>
+                <option value={100}>100 keywords (~$2.50)</option>
+              </select>
+            </div>
+            <div>
+              <label className="field-label">Apify Sample / Keyword</label>
+              <select
+                className="select"
+                value={maxGigsPerSearch}
+                onChange={(e) => setMaxGigsPerSearch(Number(e.target.value))}
+              >
+                <option value={12}>12 gigs / kw</option>
+                <option value={15}>15 gigs / kw (Recommended)</option>
+                <option value={24}>24 gigs / kw</option>
+              </select>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginTop: 10 }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={pipelinePolling}
+              onClick={handleStartVerifiedPipeline}
+            >
+              {pipelinePolling ? 'Verifying Live on Fiverr via Apify...' : 'Start Verified AI + Apify Research'}
+            </button>
+            {pipelineStatusMsg && <span style={{ fontSize: 12.5, color: 'var(--accent-strong)' }}>{pipelineStatusMsg}</span>}
+          </div>
+
+          {verifiedLongTail.length > 0 && (
+            <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>
+                Verified Live Fiverr Long-Tail Winners ({verifiedLongTail.length} passed · {rejectedCount} high-competition rejected):
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {verifiedLongTail.map((v) => (
+                  <div
+                    key={v.keyword}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '4px 8px',
+                      borderRadius: 6,
+                      background: 'var(--bg)',
+                      border: '1px solid var(--accent-strong)',
+                      fontSize: 12
+                    }}
+                  >
+                    <button
+                      type="button"
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--text)',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                        padding: 0
+                      }}
+                      onClick={() => setDraft((prev) => ({ ...prev, primaryKeyword: v.keyword }))}
+                    >
+                      {v.keyword}
+                    </button>
+                    <span className="badge badge-pass">
+                      {v.isExactTotal ? `${v.totalGigs.toLocaleString()} gigs` : `${v.lowReviewWinnersCount} low-rev Page-1`}
+                      {v.medianPriceUsd ? ` · $${v.medianPriceUsd}` : ''}
+                    </span>
+                    <a
+                      href={`https://www.fiverr.com/search/gigs?query=${encodeURIComponent(v.keyword)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontSize: 11, color: 'var(--accent-strong)', textDecoration: 'none' }}
+                    >
+                      Verify ↗
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Optional Offline Starter Templates (Collapsed by default so unverified ideas never masquerade as live results) */}
+        <details style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+          <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
+            Optional Offline Starter Ideas ({keywordIdeas.length} — Unverified templates; use Start button above for live Fiverr results)
+          </summary>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, margin: '8px 0 6px' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Verify each keyword on Fiverr (500–3,500 gigs) before using:
             </span>
             <button
               type="button"
@@ -309,7 +532,7 @@ export function GigStudioPage(props: {
               style={{ padding: '4px 10px', fontSize: 11.5 }}
               onClick={async () => {
                 await navigator.clipboard.writeText(keywordIdeas.map((idea) => idea.keyword).join('\n'));
-                setBusyMsg(`Copied ${keywordIdeas.length} keywords. Paste into Chrome Extension Guided Queue to verify live.`);
+                setBusyMsg(`Copied ${keywordIdeas.length} keywords.`);
               }}
             >
               Copy All ({keywordIdeas.length})
@@ -340,15 +563,10 @@ export function GigStudioPage(props: {
                     fontWeight: 600,
                     padding: 0
                   }}
-                  title={`${idea.angleLabel} — Click to build 100/100 draft`}
+                  title={`${idea.angleLabel} — Click to test as seed`}
                   onClick={() => {
-                    const updated = buildStarterDraftForSkill(draft.skillCategory, idea.keyword);
-                    setDraft((prev) => ({
-                      ...updated,
-                      hasGigVideo: prev.hasGigVideo,
-                      hasPortfolioPdf: prev.hasPortfolioPdf
-                    }));
-                    setBusyMsg(`Applied sub-niche keyword "${idea.keyword}". Verify 500–3,500 gigs on Fiverr before publishing.`);
+                    setSeedKeyword(idea.keyword);
+                    setBusyMsg(`Loaded "${idea.keyword}" into Verified Research seed box.`);
                   }}
                 >
                   {idea.keyword}
@@ -365,7 +583,7 @@ export function GigStudioPage(props: {
               </div>
             ))}
           </div>
-        </div>
+        </details>
       </div>
 
       {/* Live Score + Separate Copy-Ready Sections */}

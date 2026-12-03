@@ -1,6 +1,7 @@
 import {
   auditGigSeo,
   buildStarterDraftForSkill,
+  generateSubNicheKeywords,
   recommendTags,
   resolveSkillPreset,
   type CompetitorGigSnapshot,
@@ -9,6 +10,13 @@ import {
   type SeoAuditResult,
   type SkillCategoryId
 } from '@fiverr-pro-studio/seo-engine';
+
+export interface CandidateKeywordsResult {
+  longTailKeywords: string[];
+  shortTailTags: string[];
+  engine: 'gemini' | 'built_in_seo_engine';
+  warning?: string;
+}
 
 export interface OptimizedGigOutput {
   title: string;
@@ -243,6 +251,190 @@ Return ONLY valid JSON matching:
       draft: params.draft,
       competitors: params.competitors,
       warning: `Gemini request fallback (${err instanceof Error ? err.message : String(err)}) — Built-in 12-Rule SEO Engine applied.`
+    });
+  }
+}
+
+function buildFallbackCandidateBatch(params: {
+  skillCategory: string;
+  seedKeyword: string;
+  count: number;
+  excludeKeywords: string[];
+  warning?: string;
+}): CandidateKeywordsResult {
+  const excluded = new Set(params.excludeKeywords.map((k) => k.trim().toLowerCase()));
+  const preset = resolveSkillPreset(params.skillCategory as SkillCategoryId);
+  const seed = params.seedKeyword.trim() || preset.subNicheExamples[0] || 'wordpress customization';
+
+  const generated = generateSubNicheKeywords({
+    skillCategory: params.skillCategory,
+    seedKeyword: seed
+  }).map((c) => c.keyword);
+
+  const modifiers = ['fix', 'setup', 'integration', 'customization', 'optimization', 'migration', 'redesign', 'audit'];
+  const platforms = preset.subNicheExamples.slice(0, 6);
+  const expanded = [...generated];
+  for (const base of [seed, ...platforms]) {
+    for (const mod of modifiers) {
+      if (!base.toLowerCase().includes(mod)) {
+        expanded.push(`${base} ${mod}`.replace(/\s+/g, ' ').trim());
+      }
+    }
+  }
+
+  const longTailKeywords: string[] = [];
+  const seen = new Set<string>();
+  for (const cand of expanded) {
+    const clean = cand.trim();
+    const lower = clean.toLowerCase();
+    if (!clean || excluded.has(lower) || seen.has(lower)) continue;
+    seen.add(lower);
+    longTailKeywords.push(clean);
+    if (longTailKeywords.length >= params.count) break;
+  }
+
+  const shortTailTags = recommendTags({
+    skillCategory: params.skillCategory,
+    primaryKeyword: seed,
+    title: `I will deliver ${seed}`
+  });
+
+  return {
+    longTailKeywords,
+    shortTailTags,
+    engine: 'built_in_seo_engine',
+    warning: params.warning
+  };
+}
+
+/**
+ * Generates fresh, non-duplicate long-tail Fiverr buyer keyword candidates + short-tail tag ideas via Gemini
+ * before live Apify verification (never repeats previously verified keywords).
+ */
+export async function generateKeywordCandidatesWithGemini(params: {
+  apiKey: string;
+  model: string;
+  skillCategory: string;
+  seedKeyword: string;
+  count?: number;
+  excludeKeywords?: string[];
+}): Promise<CandidateKeywordsResult> {
+  const count = Math.max(5, Math.min(100, Number(params.count ?? 20)));
+  const excludeKeywords = params.excludeKeywords ?? [];
+  const seed = params.seedKeyword.trim();
+
+  if (!params.apiKey.trim()) {
+    return buildFallbackCandidateBatch({
+      skillCategory: params.skillCategory,
+      seedKeyword: seed,
+      count,
+      excludeKeywords,
+      warning: 'GEMINI_API_KEY is not configured — Built-in sub-niche generator supplied candidates for Apify verification.'
+    });
+  }
+
+  const preset = resolveSkillPreset(params.skillCategory as SkillCategoryId);
+  const excludeText = excludeKeywords.slice(-40).join(', ');
+
+  const prompt = `Act as an expert Fiverr Micro-Niche SEO Researcher for "${preset.label}" (${preset.fiverrCategory}).
+User micro-niche seed: "${seed || preset.subNicheExamples[0]}"
+
+Generate exactly ${count} unique, specific Long-Tail Fiverr Buyer Keywords (3 to 5 English words each) likely to have LOW competition (500–2,000 gigs, real Fiverr <= 3,500) plus 10 Short-Tail Fiverr Tag candidates (each <= 20 chars and <= 3 words).
+
+Rules:
+1. NEVER output overly generic 20k+ gig keywords (like "wordpress website", "landing page design", "nextjs website"). Combine [Specific Platform/Plugin/Tech] + [Specific Micro-Problem or Niche Industry].
+2. NEVER repeat any of these previously checked keywords: ${excludeText || 'None'}.
+3. NEVER include third-party tool names restricted by Fiverr titles (RankMath, Yoast, Ahrefs, SEMrush).
+
+Return ONLY valid JSON:
+{
+  "longTailKeywords": string[],
+  "shortTailTags": string[]
+}`;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.65,
+          responseMimeType: 'application/json'
+        }
+      })
+    });
+
+    if (!res.ok) {
+      await res.text();
+      return buildFallbackCandidateBatch({
+        skillCategory: params.skillCategory,
+        seedKeyword: seed,
+        count,
+        excludeKeywords,
+        warning: `Gemini returned HTTP ${res.status} — Built-in sub-niche generator supplied candidates for Apify verification.`
+      });
+    }
+
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+    if (!rawText) {
+      return buildFallbackCandidateBatch({
+        skillCategory: params.skillCategory,
+        seedKeyword: seed,
+        count,
+        excludeKeywords,
+        warning: 'Gemini returned empty candidate output — Built-in generator used before Apify verification.'
+      });
+    }
+
+    const parsed = JSON.parse(rawText) as {
+      longTailKeywords?: string[];
+      shortTailTags?: string[];
+    };
+    const excluded = new Set(excludeKeywords.map((k) => k.trim().toLowerCase()));
+    const seen = new Set<string>();
+    const longTailKeywords: string[] = [];
+
+    for (const kw of parsed.longTailKeywords ?? []) {
+      const clean = String(kw).replace(BANNED_WORD_REGEX, '').replace(/\s+/g, ' ').trim();
+      const lower = clean.toLowerCase();
+      if (!clean || clean.length < 4 || excluded.has(lower) || seen.has(lower)) continue;
+      seen.add(lower);
+      longTailKeywords.push(clean);
+      if (longTailKeywords.length >= count) break;
+    }
+
+    const shortTailTags = (parsed.shortTailTags ?? [])
+      .map((t) => String(t).replace(BANNED_WORD_REGEX, '').trim().toLowerCase())
+      .filter((t) => t.length >= 3 && t.length <= 20 && t.split(/\s+/).length <= 3)
+      .slice(0, 12);
+
+    if (longTailKeywords.length === 0) {
+      return buildFallbackCandidateBatch({
+        skillCategory: params.skillCategory,
+        seedKeyword: seed,
+        count,
+        excludeKeywords,
+        warning: 'Gemini produced 0 usable candidates — Built-in generator supplied candidates for Apify verification.'
+      });
+    }
+
+    return {
+      longTailKeywords,
+      shortTailTags,
+      engine: 'gemini'
+    };
+  } catch (err) {
+    return buildFallbackCandidateBatch({
+      skillCategory: params.skillCategory,
+      seedKeyword: seed,
+      count,
+      excludeKeywords,
+      warning: `Gemini request fallback (${err instanceof Error ? err.message : String(err)}) — Built-in candidates verified via Apify.`
     });
   }
 }

@@ -1,5 +1,6 @@
 import {
   extractKeywordsFromRawText,
+  recommendTags,
   type CompetitorGigSnapshot
 } from '@fiverr-pro-studio/seo-engine';
 
@@ -10,6 +11,25 @@ export interface ApifyParsedKeywordGroup {
   keyword: string;
   totalGigsAvailable: number | null;
   competitors: CompetitorGigSnapshot[];
+}
+
+export interface VerifiedPipelineKeyword {
+  keyword: string;
+  verifiedStatus: 'sweet_spot' | 'low_competition' | 'winnable_page1';
+  totalGigs: number;
+  isExactTotal: boolean;
+  sampledCount: number;
+  lowReviewWinnersCount: number;
+  medianPriceUsd: number | null;
+  avgDeliveryDays: number | null;
+  extractedTags: string[];
+  competitors: CompetitorGigSnapshot[];
+}
+
+export interface FilteredPipelineOutput {
+  verifiedLongTail: VerifiedPipelineKeyword[];
+  rejectedKeywords: Array<{ keyword: string; totalGigs: number; isExactTotal: boolean; reason: string }>;
+  verifiedShortTailTags: string[];
 }
 
 /**
@@ -281,5 +301,152 @@ export async function fetchApifyRunAndDataset(params: {
     usageTotalUsd: runData.usageTotalUsd ?? 0,
     statusMessage: runData.statusMessage ?? '',
     items: Array.isArray(items) ? items : []
+  };
+}
+
+/**
+ * Filters Apify Fiverr results strictly to verified winning low-competition keywords
+ * (500–3,500 Sweet Spot when totalGigsAvailable is known, or Page-1 0–2 review winners).
+ */
+export function filterVerifiedPipelineKeywords(params: {
+  groups: ApifyParsedKeywordGroup[];
+  skillCategory: string;
+  seedKeyword: string;
+  candidateShortTags?: string[];
+}): FilteredPipelineOutput {
+  const verifiedLongTail: VerifiedPipelineKeyword[] = [];
+  const rejectedKeywords: FilteredPipelineOutput['rejectedKeywords'] = [];
+  const verifiedCompetitorsPool: CompetitorGigSnapshot[] = [];
+
+  for (const g of params.groups) {
+    const competitors = g.competitors;
+    const lowReviewWinnersCount = competitors.filter((c) => c.reviewsCount <= 2).length;
+    const prices = competitors
+      .map((c) => c.startingPriceUsd)
+      .filter((p): p is number => typeof p === 'number' && p > 0)
+      .sort((a, b) => a - b);
+    const deliveries = competitors
+      .map((c) => c.deliveryDays)
+      .filter((d): d is number => typeof d === 'number' && d > 0);
+
+    const medianPriceUsd =
+      prices.length > 0 ? prices[Math.floor(prices.length / 2)] : null;
+    const avgDeliveryDays =
+      deliveries.length > 0
+        ? Number((deliveries.reduce((s, d) => s + d, 0) / deliveries.length).toFixed(1))
+        : null;
+
+    const extractedTags = Array.from(
+      new Set(
+        competitors
+          .flatMap((c) => c.relatedTags)
+          .map((t) => t.trim().toLowerCase())
+          .filter((t) => t.length >= 3 && t.length <= 20 && t.split(/\s+/).length <= 3)
+      )
+    ).slice(0, 10);
+
+    if (g.totalGigsAvailable !== null) {
+      const exactTotal = g.totalGigsAvailable;
+      if (exactTotal >= 500 && exactTotal <= 3500) {
+        verifiedLongTail.push({
+          keyword: g.keyword,
+          verifiedStatus: 'sweet_spot',
+          totalGigs: exactTotal,
+          isExactTotal: true,
+          sampledCount: competitors.length,
+          lowReviewWinnersCount,
+          medianPriceUsd,
+          avgDeliveryDays,
+          extractedTags,
+          competitors
+        });
+        verifiedCompetitorsPool.push(...competitors);
+      } else if (exactTotal >= 100 && exactTotal < 500 && lowReviewWinnersCount >= 1) {
+        verifiedLongTail.push({
+          keyword: g.keyword,
+          verifiedStatus: 'low_competition',
+          totalGigs: exactTotal,
+          isExactTotal: true,
+          sampledCount: competitors.length,
+          lowReviewWinnersCount,
+          medianPriceUsd,
+          avgDeliveryDays,
+          extractedTags,
+          competitors
+        });
+        verifiedCompetitorsPool.push(...competitors);
+      } else {
+        rejectedKeywords.push({
+          keyword: g.keyword,
+          totalGigs: exactTotal,
+          isExactTotal: true,
+          reason:
+            exactTotal > 3500
+              ? `Too competitive (${exactTotal.toLocaleString()} gigs > 3,500)`
+              : `Insufficient demand (${exactTotal} gigs)`
+        });
+      }
+    } else if (competitors.length > 0 && lowReviewWinnersCount >= 1) {
+      verifiedLongTail.push({
+        keyword: g.keyword,
+        verifiedStatus: 'winnable_page1',
+        totalGigs: competitors.length,
+        isExactTotal: false,
+        sampledCount: competitors.length,
+        lowReviewWinnersCount,
+        medianPriceUsd,
+        avgDeliveryDays,
+        extractedTags,
+        competitors
+      });
+      verifiedCompetitorsPool.push(...competitors);
+    } else {
+      rejectedKeywords.push({
+        keyword: g.keyword,
+        totalGigs: competitors.length,
+        isExactTotal: false,
+        reason:
+          competitors.length === 0
+            ? 'No live Fiverr results returned'
+            : 'No 0–2 review sellers found on Page-1 sample'
+      });
+    }
+  }
+
+  verifiedLongTail.sort((a, b) => {
+    const rank = (s: VerifiedPipelineKeyword['verifiedStatus']) =>
+      s === 'sweet_spot' ? 3 : s === 'winnable_page1' ? 2 : 1;
+    if (rank(b.verifiedStatus) !== rank(a.verifiedStatus)) {
+      return rank(b.verifiedStatus) - rank(a.verifiedStatus);
+    }
+    return b.lowReviewWinnersCount - a.lowReviewWinnersCount;
+  });
+
+  const topWinner = verifiedLongTail[0];
+  const synthesizedFromShortTags: CompetitorGigSnapshot[] = (params.candidateShortTags ?? []).length
+    ? [
+        {
+          title: topWinner?.keyword || params.seedKeyword,
+          reviewsCount: 1,
+          ordersInQueue: 1,
+          startingPriceUsd: null,
+          deliveryDays: null,
+          hasVideo: false,
+          relatedTags: params.candidateShortTags ?? []
+        }
+      ]
+    : [];
+
+  const verifiedShortTailTags = recommendTags({
+    skillCategory: params.skillCategory,
+    primaryKeyword: topWinner?.keyword || params.seedKeyword,
+    title: `I will deliver ${topWinner?.keyword || params.seedKeyword}`,
+    competitors: [...verifiedCompetitorsPool, ...synthesizedFromShortTags]
+  });
+
+  return {
+    verifiedLongTail,
+    rejectedKeywords,
+    verifiedShortTailTags
   };
 }

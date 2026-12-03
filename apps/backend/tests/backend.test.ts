@@ -9,9 +9,11 @@ import { buildApp } from '../src/app.js';
 import {
   buildApifyRunInput,
   extractKeywordsFromRawText,
+  filterVerifiedPipelineKeywords,
   normalizeApifyActorSlug,
   parseApifyDatasetItems
 } from '../src/services/apifyClient.js';
+import { generateKeywordCandidatesWithGemini } from '../src/services/geminiClient.js';
 
 describe('Fiverr Pro Studio Backend API', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fps-backend-test-'));
@@ -209,5 +211,66 @@ describe('Fiverr Pro Studio Backend API', async () => {
       payload: { keywords: ['gloriafood website'], apifyToken: '' }
     });
     assert.equal(failStart.statusCode, 400);
+
+    // 6. Verify Verified Pipeline candidate generation, strict filtering, and start gate
+    const cands = await generateKeywordCandidatesWithGemini({
+      apiKey: '',
+      model: 'gemini-2.5-flash',
+      skillCategory: 'web-development',
+      seedKeyword: 'gloriafood website',
+      count: 10,
+      excludeKeywords: ['gloriafood website fix']
+    });
+    assert.equal(cands.longTailKeywords.length, 10);
+    assert.ok(!cands.longTailKeywords.some((k) => k.toLowerCase() === 'gloriafood website fix'));
+
+    const filtered = filterVerifiedPipelineKeywords({
+      skillCategory: 'web-development',
+      seedKeyword: 'gloriafood website',
+      candidateShortTags: ['gloriafood setup', 'restaurant site'],
+      groups: [
+        {
+          keyword: 'nextjs saas landing page',
+          totalGigsAvailable: 45000,
+          competitors: [
+            {
+              title: 'Nextjs SaaS',
+              reviewsCount: 150,
+              ordersInQueue: 4,
+              startingPriceUsd: 90,
+              deliveryDays: 3,
+              hasVideo: true,
+              relatedTags: []
+            }
+          ]
+        },
+        {
+          keyword: 'gloriafood restaurant website',
+          totalGigsAvailable: 1120,
+          competitors: [
+            {
+              title: 'Gloriafood restaurant ordering',
+              reviewsCount: 1,
+              ordersInQueue: 2,
+              startingPriceUsd: 65,
+              deliveryDays: 2,
+              hasVideo: false,
+              relatedTags: ['gloriafood', 'restaurant web']
+            }
+          ]
+        }
+      ]
+    });
+    assert.equal(filtered.verifiedLongTail.length, 1);
+    assert.equal(filtered.verifiedLongTail[0].keyword, 'gloriafood restaurant website');
+    assert.equal(filtered.rejectedKeywords.length, 1);
+    assert.equal(filtered.verifiedShortTailTags.length, 5);
+
+    const pipelineNoToken = await app.inject({
+      method: 'POST',
+      url: '/api/pipeline/start',
+      payload: { skillCategory: 'web-development', seedKeyword: 'gloriafood website', apifyToken: '' }
+    });
+    assert.equal(pipelineNoToken.statusCode, 400);
   });
 });

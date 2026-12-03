@@ -6,6 +6,7 @@ import {
   SKILL_PRESETS,
   analyzeCompetitorGap,
   auditGigSeo,
+  buildStarterDraftForSkill,
   diagnoseGigRotation,
   evaluateKeyword,
   recommendTags,
@@ -17,14 +18,19 @@ import {
 } from '@fiverr-pro-studio/seo-engine';
 import type { AppConfig } from './config.js';
 import type { StudioRepository } from './db/repository.js';
-import { optimizeGigWithGemini } from './services/geminiClient.js';
+import {
+  generateKeywordCandidatesWithGemini,
+  optimizeGigWithGemini
+} from './services/geminiClient.js';
 import { sendStructuredEmailAlert } from './services/emailNotifier.js';
 import { sendWhatsAppAlert } from './services/whatsappNotifier.js';
 import {
   extractKeywordsFromRawText,
   fetchApifyRunAndDataset,
+  filterVerifiedPipelineKeywords,
   parseApifyDatasetItems,
-  startApifyRun
+  startApifyRun,
+  type ApifyParsedKeywordGroup
 } from './services/apifyClient.js';
 import { runScheduledAudit } from './workers/auditWorker.js';
 
@@ -40,6 +46,48 @@ function maskPhone(phone: string): string {
   const trimmed = phone.trim();
   if (trimmed.length <= 5) return trimmed ? '***' : '';
   return `${trimmed.slice(0, 4)}***${trimmed.slice(-3)}`;
+}
+
+async function saveParsedApifyGroups(
+  repo: StudioRepository,
+  skillCategory: SkillCategoryId,
+  groups: ApifyParsedKeywordGroup[]
+) {
+  const savedRecords = [];
+  for (const group of groups) {
+    const competitors = group.competitors;
+    const page1LowReviewCount = competitors.filter((c) => c.reviewsCount <= 2).length;
+    const page1OrdersInQueueCount = competitors.reduce((sum, c) => sum + Math.max(0, c.ordersInQueue), 0);
+    const reportedTotal = group.totalGigsAvailable ?? competitors.length;
+
+    const evaluation = evaluateKeyword({
+      skillCategory,
+      mainSubject: group.keyword,
+      keyword: group.keyword,
+      totalGigs: reportedTotal,
+      page1LowReviewCount,
+      page1OrdersInQueueCount,
+      recentOrderVelocity: page1LowReviewCount > 0 ? 'medium' : 'unknown'
+    });
+
+    const gapReport = analyzeCompetitorGap({
+      skillCategory,
+      keyword: group.keyword,
+      competitors
+    });
+
+    const record = await repo.upsertKeywordResearch({
+      skillCategory,
+      mainSubject: group.keyword,
+      keyword: group.keyword,
+      totalGigs: reportedTotal,
+      evaluation,
+      competitors,
+      gapReport
+    });
+    savedRecords.push(record);
+  }
+  return savedRecords;
 }
 
 export function buildApp(params: {
@@ -344,40 +392,11 @@ export function buildApp(params: {
       }
 
       const groups = parseApifyDatasetItems(result.items, body.keywords ?? []);
-      const savedRecords = [];
-      for (const group of groups) {
-        const competitors = group.competitors;
-        const page1LowReviewCount = competitors.filter((c) => c.reviewsCount <= 2).length;
-        const page1OrdersInQueueCount = competitors.reduce((sum, c) => sum + Math.max(0, c.ordersInQueue), 0);
-        const reportedTotal = group.totalGigsAvailable ?? competitors.length;
-
-        const evaluation = evaluateKeyword({
-          skillCategory: body.skillCategory || 'general',
-          mainSubject: group.keyword,
-          keyword: group.keyword,
-          totalGigs: reportedTotal,
-          page1LowReviewCount,
-          page1OrdersInQueueCount,
-          recentOrderVelocity: page1LowReviewCount > 0 ? 'medium' : 'unknown'
-        });
-
-        const gapReport = analyzeCompetitorGap({
-          skillCategory: body.skillCategory || 'general',
-          keyword: group.keyword,
-          competitors
-        });
-
-        const record = await repo.upsertKeywordResearch({
-          skillCategory: body.skillCategory || 'general',
-          mainSubject: group.keyword,
-          keyword: group.keyword,
-          totalGigs: reportedTotal,
-          evaluation,
-          competitors,
-          gapReport
-        });
-        savedRecords.push(record);
-      }
+      const savedRecords = await saveParsedApifyGroups(
+        repo,
+        body.skillCategory || 'general',
+        groups
+      );
 
       return {
         ok: true,
@@ -386,6 +405,159 @@ export function buildApp(params: {
         usageTotalUsd: result.usageTotalUsd,
         rawItemCount: result.items.length,
         records: savedRecords
+      };
+    } catch (err) {
+      return reply.code(400).send({
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  });
+
+  app.post<{
+    Body: {
+      skillCategory: SkillCategoryId;
+      seedKeyword: string;
+      keywordCount?: number;
+      actorId?: string;
+      maxGigsPerSearch?: number;
+      includeGigDetails?: boolean;
+      geminiApiKey?: string;
+      apifyToken?: string;
+    };
+  }>('/api/pipeline/start', async (request, reply) => {
+    if (!consumeRateLimit('pipeline:start', 10)) {
+      return reply.code(429).send({ error: 'Pipeline rate limit reached. Please wait a few minutes.' });
+    }
+    const body = request.body ?? ({} as never);
+    const apifyToken = (body.apifyToken || config.apifyApiToken || '').trim();
+    if (!apifyToken) {
+      return reply.code(400).send({
+        error:
+          'Apify API Token is required to verify keywords on live Fiverr. Add your free Apify Token in Settings first — unverified keywords are not displayed.'
+      });
+    }
+
+    const skillCategory = body.skillCategory || 'general';
+    const seedKeyword = (body.seedKeyword || '').trim();
+    const excludeKeywords = repo.getState().keywords.map((k) => k.keyword);
+    const effectiveGeminiKey = body.geminiApiKey?.trim() || config.geminiApiKey;
+
+    const candidates = await generateKeywordCandidatesWithGemini({
+      apiKey: effectiveGeminiKey,
+      model: config.geminiModel,
+      skillCategory,
+      seedKeyword,
+      count: body.keywordCount ?? 20,
+      excludeKeywords
+    });
+
+    try {
+      const started = await startApifyRun({
+        token: apifyToken,
+        actorId: body.actorId || config.apifyDefaultActor,
+        keywords: candidates.longTailKeywords,
+        maxGigsPerSearch: body.maxGigsPerSearch ?? 15,
+        includeGigDetails: body.includeGigDetails ?? false
+      });
+
+      return reply.code(202).send({
+        ok: true,
+        ...started,
+        candidateEngine: candidates.engine,
+        candidateWarning: candidates.warning,
+        candidateKeywords: candidates.longTailKeywords,
+        candidateShortTags: candidates.shortTailTags
+      });
+    } catch (err) {
+      return reply.code(400).send({
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  });
+
+  app.post<{
+    Body: {
+      runId: string;
+      skillCategory: SkillCategoryId;
+      seedKeyword: string;
+      candidateKeywords?: string[];
+      candidateShortTags?: string[];
+      apifyToken?: string;
+      geminiApiKey?: string;
+    };
+  }>('/api/pipeline/complete', async (request, reply) => {
+    const body = request.body;
+    if (!body?.runId) {
+      return reply.code(400).send({ error: 'runId is required.' });
+    }
+    const apifyToken = (body.apifyToken || config.apifyApiToken || '').trim();
+
+    try {
+      const result = await fetchApifyRunAndDataset({ token: apifyToken, runId: body.runId });
+      if (result.status !== 'SUCCEEDED') {
+        return {
+          ok: true,
+          status: result.status,
+          runId: result.runId,
+          usageTotalUsd: result.usageTotalUsd,
+          statusMessage: result.statusMessage
+        };
+      }
+
+      const skillCategory = body.skillCategory || 'general';
+      const groups = parseApifyDatasetItems(result.items, body.candidateKeywords ?? []);
+      await saveParsedApifyGroups(repo, skillCategory, groups);
+
+      const filtered = filterVerifiedPipelineKeywords({
+        groups,
+        skillCategory,
+        seedKeyword: body.seedKeyword || body.candidateKeywords?.[0] || 'fiverr service',
+        candidateShortTags: body.candidateShortTags
+      });
+
+      const topWinner = filtered.verifiedLongTail[0];
+      if (!topWinner) {
+        return {
+          ok: true,
+          status: 'SUCCEEDED',
+          runId: result.runId,
+          usageTotalUsd: result.usageTotalUsd,
+          rawItemCount: result.items.length,
+          verifiedLongTail: [],
+          rejectedKeywords: filtered.rejectedKeywords,
+          verifiedShortTailTags: [],
+          verifiedDraft: null,
+          warning:
+            'None of the searched keywords passed the Sweet Spot / Page-1 0–2 review filter. Try narrowing your seed micro-niche and running again.'
+        };
+      }
+
+      const baseDraft = buildStarterDraftForSkill(skillCategory, topWinner.keyword);
+      const secondaryKeywords = filtered.verifiedLongTail.slice(1, 5).map((v) => v.keyword);
+      const effectiveGeminiKey = body.geminiApiKey?.trim() || config.geminiApiKey;
+
+      const optimized = await optimizeGigWithGemini({
+        apiKey: effectiveGeminiKey,
+        model: config.geminiModel,
+        draft: {
+          ...baseDraft,
+          primaryKeyword: topWinner.keyword,
+          tags: filtered.verifiedShortTailTags,
+          description: `${baseDraft.description}\n\nVerified Sub-Niches Included: ${secondaryKeywords.join(', ')}`
+        },
+        competitors: topWinner.competitors
+      });
+
+      return {
+        ok: true,
+        status: 'SUCCEEDED',
+        runId: result.runId,
+        usageTotalUsd: result.usageTotalUsd,
+        rawItemCount: result.items.length,
+        verifiedLongTail: filtered.verifiedLongTail,
+        rejectedKeywords: filtered.rejectedKeywords,
+        verifiedShortTailTags: optimized.tags,
+        verifiedDraft: optimized
       };
     } catch (err) {
       return reply.code(400).send({
