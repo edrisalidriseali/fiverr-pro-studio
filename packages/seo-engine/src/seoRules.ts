@@ -41,7 +41,7 @@ function auditTitle(draft: GigDraftInput, powerWords: string[]): {
   checks.push({
     id: 'title_length',
     category: 'title',
-    label: 'Title Length & Specificity (<= 80 chars)',
+    label: `Title Length (${title.length}/80 chars)`,
     severity: lengthOk ? 'pass' : title.length > 0 ? 'warn' : 'fail',
     pointsEarned: lengthOk ? 6 : title.length > 0 ? 3 : 0,
     maxPoints: 6,
@@ -54,13 +54,15 @@ function auditTitle(draft: GigDraftInput, powerWords: string[]): {
   checks.push({
     id: 'title_keyword',
     category: 'title',
-    label: 'Exact Primary Keyword in Title',
+    label: `Keyword in Title (${kw ? `"${kw}"` : 'Not set'})`,
     severity: hasKeyword ? 'pass' : 'fail',
     pointsEarned: hasKeyword ? 7 : 0,
     maxPoints: 7,
     message: hasKeyword
       ? `Primary keyword "${draft.primaryKeyword}" found in title.`
-      : `Include your exact primary keyword "${draft.primaryKeyword}" in the title.`
+      : kw
+        ? `Include your exact primary keyword "${draft.primaryKeyword}" in the title.`
+        : 'Enter a Primary Keyword first.'
   });
 
   const lowerTitle = title.toLowerCase();
@@ -103,7 +105,7 @@ function auditTags(draft: GigDraftInput, genericPresetTags: string[]): SeoCheckI
   const limitCheck: SeoCheckItem = {
     id: 'tags_constraints',
     category: 'tags',
-    label: '5 Tags (Max 20 Chars & 3 Words Each)',
+    label: `Search Tags (${tags.length}/5 · <=20 chars)`,
     severity: limitsOk ? 'pass' : tags.length > 0 ? 'warn' : 'fail',
     pointsEarned: limitsOk ? 10 : tags.length >= 3 && charLimitViolations.length === 0 ? 5 : 0,
     maxPoints: 10,
@@ -131,7 +133,7 @@ function auditTags(draft: GigDraftInput, genericPresetTags: string[]): SeoCheckI
   const alignCheck: SeoCheckItem = {
     id: 'tags_alignment',
     category: 'tags',
-    label: 'Title-to-Tag Alignment & Non-Generic Tags',
+    label: `Title-to-Tag Match (${Math.round(alignmentRatio * 100)}%)`,
     severity: alignedOk ? 'pass' : alignmentRatio >= 0.4 ? 'warn' : 'fail',
     pointsEarned: alignedOk ? 10 : alignmentRatio >= 0.4 ? 5 : 0,
     maxPoints: 10,
@@ -183,7 +185,7 @@ function auditDescription(draft: GigDraftInput): {
   const proximityCheck: SeoCheckItem = {
     id: 'desc_proximity',
     category: 'description',
-    label: '3-Zone Keyword Proximity & No Stuffing (<= 3.5%)',
+    label: `Keyword Density (${densityPct}% · ${zonesHit}/3 zones)`,
     severity: zonesHit === 3 && densitySafe ? 'pass' : proximityOk ? 'warn' : 'fail',
     pointsEarned: zonesHit === 3 && densitySafe ? 10 : proximityOk ? 6 : 0,
     maxPoints: 10,
@@ -282,7 +284,7 @@ function auditMediaAndPositioning(draft: GigDraftInput): SeoCheckItem[] {
   const positioningCheck: SeoCheckItem = {
     id: 'sub_niche_specificity',
     category: 'positioning',
-    label: 'Sub-Niche Specificity (Avoid Broad Saturation)',
+    label: `Sub-Niche Focus (${titleWords.length} keywords in title)`,
     severity: hasSubNiche ? 'pass' : 'warn',
     pointsEarned: hasSubNiche ? 10 : 4,
     maxPoints: 10,

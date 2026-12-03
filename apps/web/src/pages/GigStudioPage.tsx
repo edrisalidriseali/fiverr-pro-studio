@@ -148,17 +148,23 @@ export function GigStudioPage(props: {
     }
   };
 
+  const stripQuotes = (s: string) => s.replace(/^['"“”‘’]+|['"“”‘’]+$/g, '').trim();
+
   const handleGeminiOptimize = async () => {
     setErrorMsg('');
     setBusyMsg('Optimizing gig copy & SEO...');
+    const cleanedDraft: GigDraftInput = {
+      ...draft,
+      primaryKeyword: stripQuotes(draft.primaryKeyword)
+    };
     try {
       let gigId = selectedGigId;
       if (!gigId) {
-        const created = await createGigOnBackend({ ...draft, slotRole });
+        const created = await createGigOnBackend({ ...cleanedDraft, slotRole });
         gigId = created.id;
         setSelectedGigId(created.id);
       }
-      const res = await optimizeGigOnBackend(gigId, draft);
+      const res = await optimizeGigOnBackend(gigId, cleanedDraft);
       setDraft((prev) => ({
         ...prev,
         skillCategory: res.savedVersion?.skillCategory || prev.skillCategory,
@@ -263,7 +269,7 @@ export function GigStudioPage(props: {
     try {
       const started = await startVerifiedPipeline({
         skillCategory: draft.skillCategory,
-        seedKeyword: seedKeyword.trim() || draft.primaryKeyword,
+        seedKeyword: stripQuotes(seedKeyword) || stripQuotes(draft.primaryKeyword),
         keywordCount: candidateCount,
         maxGigsPerSearch
       });
