@@ -3,6 +3,7 @@ import type { GigDraftInput, SkillPreset, SubNicheAngle } from '@fiverr-pro-stud
 import {
   addGigVersionOnBackend,
   auditGigSeo,
+  buildEmptyDraftForSkill,
   buildStarterDraftForSkill,
   completeVerifiedPipeline,
   createGigOnBackend,
@@ -29,18 +30,19 @@ export function GigStudioPage(props: {
   keywords: ApiKeywordRecord[];
   onRefresh: () => Promise<void>;
 }) {
-  const [selectedGigId, setSelectedGigId] = useState<string>(props.gigs[0]?.id ?? '');
+  const [selectedGigId, setSelectedGigId] = useState<string>('');
   const [slotRole, setSlotRole] = useState<ApiGigRecord['slotRole']>('core_1');
-  const [draft, setDraft] = useState<GigDraftInput>(() => buildStarterDraftForSkill(props.activeSkill));
+  const [draft, setDraft] = useState<GigDraftInput>(() => buildEmptyDraftForSkill(props.activeSkill));
   const [customSkillInput, setCustomSkillInput] = useState('');
   const [busyMsg, setBusyMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [promoPosts, setPromoPosts] = useState<{ linkedinGroup: string; facebookCommunity: string } | null>(null);
 
-  // Verified Gemini + Apify Live Fiverr Pipeline State
-  const [seedKeyword, setSeedKeyword] = useState(() => draft.primaryKeyword);
+  // Verified Live Fiverr Market Pipeline State
+  const [seedKeyword, setSeedKeyword] = useState('');
   const [candidateCount, setCandidateCount] = useState(20);
   const [maxGigsPerSearch, setMaxGigsPerSearch] = useState(15);
+  const [maxCompetitionGigs, setMaxCompetitionGigs] = useState(1000);
   const [pipelineRunId, setPipelineRunId] = useState('');
   const [pipelineCandidates, setPipelineCandidates] = useState<string[]>([]);
   const [pipelineShortTags, setPipelineShortTags] = useState<string[]>([]);
@@ -51,21 +53,45 @@ export function GigStudioPage(props: {
 
   const selectedGig = props.gigs.find((g) => g.id === selectedGigId);
   const audit = useMemo(() => auditGigSeo(draft), [draft]);
-  const keywordIdeas = useMemo(
-    () => generateSubNicheKeywords({ skillCategory: draft.skillCategory, seedKeyword: draft.primaryKeyword }),
-    [draft.skillCategory, draft.primaryKeyword]
-  );
+  const activeSeedText = (seedKeyword.trim() || draft.primaryKeyword.trim());
+  const keywordIdeas = useMemo(() => {
+    if (!activeSeedText) return [];
+    return generateSubNicheKeywords({ skillCategory: draft.skillCategory, seedKeyword: activeSeedText });
+  }, [draft.skillCategory, activeSeedText]);
   const tagPool = useMemo(() => {
+    if (!draft.primaryKeyword.trim() && pipelineShortTags.length === 0) return [];
     const matchedKw = props.keywords.find(
       (k) => k.keyword.toLowerCase() === draft.primaryKeyword.trim().toLowerCase()
     );
-    return extractTagPool({
-      skillCategory: draft.skillCategory,
-      primaryKeyword: draft.primaryKeyword,
-      title: draft.title,
-      competitors: matchedKw?.competitors
-    }, 18);
-  }, [draft.skillCategory, draft.primaryKeyword, draft.title, props.keywords]);
+    const extracted = draft.primaryKeyword.trim()
+      ? extractTagPool({
+          skillCategory: draft.skillCategory,
+          primaryKeyword: draft.primaryKeyword,
+          title: draft.title,
+          competitors: matchedKw?.competitors
+        }, 18)
+      : [];
+    const merged = [...extracted];
+    for (const tag of pipelineShortTags) {
+      const clean = tag.trim().toLowerCase();
+      if (clean && !merged.some((m) => m.tag === clean)) {
+        merged.push({ tag: clean, score: 1 });
+      }
+    }
+    return merged;
+  }, [draft.skillCategory, draft.primaryKeyword, draft.title, props.keywords, pipelineShortTags]);
+
+  const resetEditorToBlank = (skillCategory = draft.skillCategory) => {
+    setSelectedGigId('');
+    setDraft(buildEmptyDraftForSkill(skillCategory));
+    setSeedKeyword('');
+    setPipelineCandidates([]);
+    setPipelineShortTags([]);
+    setVerifiedLongTail([]);
+    setRejectedCount(0);
+    setPipelineStatusMsg('');
+    setPromoPosts(null);
+  };
 
   const loadGigIntoEditor = (gig: ApiGigRecord) => {
     setSelectedGigId(gig.id);
@@ -157,9 +183,9 @@ export function GigStudioPage(props: {
     setBusyMsg('Deleting gig...');
     try {
       await deleteGigOnBackend(selectedGig.id);
-      setSelectedGigId('');
+      resetEditorToBlank(draft.skillCategory);
       await props.onRefresh();
-      setBusyMsg('Gig deleted.');
+      setBusyMsg('Gig deleted and editor cleared.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
       setBusyMsg('');
@@ -177,7 +203,8 @@ export function GigStudioPage(props: {
           skillCategory: draft.skillCategory,
           seedKeyword,
           candidateKeywords: pipelineCandidates,
-          candidateShortTags: pipelineShortTags
+          candidateShortTags: pipelineShortTags,
+          maxCompetitionGigs
         });
         if (cancelled) return;
 
@@ -226,7 +253,7 @@ export function GigStudioPage(props: {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [pipelinePolling, pipelineRunId, draft.skillCategory, seedKeyword, pipelineCandidates, pipelineShortTags, props]);
+  }, [pipelinePolling, pipelineRunId, draft.skillCategory, seedKeyword, pipelineCandidates, pipelineShortTags, maxCompetitionGigs, props]);
 
   const handleStartVerifiedPipeline = async () => {
     setErrorMsg('');
@@ -266,10 +293,8 @@ export function GigStudioPage(props: {
               onChange={(e) => {
                 const nextSkill = e.target.value;
                 props.onChangeSkill(nextSkill);
-                const nextStarter = buildStarterDraftForSkill(nextSkill);
-                setSeedKeyword(nextStarter.primaryKeyword);
                 if (!selectedGigId) {
-                  setDraft(nextStarter);
+                  resetEditorToBlank(nextSkill);
                 } else {
                   setDraft((d) => ({ ...d, skillCategory: nextSkill }));
                 }
@@ -299,7 +324,7 @@ export function GigStudioPage(props: {
                   if (!clean) return;
                   await props.onAddCustomSkill(clean);
                   if (!selectedGigId) {
-                    setDraft(buildStarterDraftForSkill(clean));
+                    resetEditorToBlank(clean);
                   } else {
                     setDraft((d) => ({ ...d, skillCategory: clean }));
                   }
@@ -318,7 +343,7 @@ export function GigStudioPage(props: {
               onChange={(e) => {
                 const found = props.gigs.find((g) => g.id === e.target.value);
                 if (found) loadGigIntoEditor(found);
-                else setSelectedGigId('');
+                else resetEditorToBlank(draft.skillCategory);
               }}
             >
               <option value="">+ New Draft</option>
@@ -417,36 +442,47 @@ export function GigStudioPage(props: {
               <label className="field-label">Micro-Niche Seed Keyword</label>
               <input
                 className="input"
-                placeholder="e.g. restaurant online ordering website"
+                placeholder="e.g. shopify dawn theme speed optimization"
                 value={seedKeyword}
                 onChange={(e) => setSeedKeyword(e.target.value)}
               />
             </div>
             <div>
-              <label className="field-label">Keywords to Analyze</label>
+              <label className="field-label">Max Fiverr Competition</label>
               <select
                 className="select"
-                value={candidateCount}
-                onChange={(e) => setCandidateCount(Number(e.target.value))}
+                value={maxCompetitionGigs}
+                onChange={(e) => setMaxCompetitionGigs(Number(e.target.value))}
               >
-                <option value={10}>10 keywords</option>
-                <option value={20}>20 keywords (Recommended)</option>
-                <option value={30}>30 keywords</option>
-                <option value={50}>50 keywords</option>
-                <option value={100}>100 keywords</option>
+                <option value={1000}>100–1,000 gigs (Ultra-Low)</option>
+                <option value={2000}>100–2,000 gigs (Low)</option>
+                <option value={3500}>100–3,500 gigs (Balanced)</option>
+                <option value={5000}>100–5,000 gigs (Wider Pool)</option>
               </select>
             </div>
             <div>
-              <label className="field-label">Scan Depth</label>
-              <select
-                className="select"
-                value={maxGigsPerSearch}
-                onChange={(e) => setMaxGigsPerSearch(Number(e.target.value))}
-              >
-                <option value={12}>Quick Scan (12 gigs/kw)</option>
-                <option value={15}>Standard Scan (15 gigs/kw)</option>
-                <option value={24}>Deep Scan (24 gigs/kw)</option>
-              </select>
+              <label className="field-label">Scan Candidates &amp; Depth</label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <select
+                  className="select"
+                  value={candidateCount}
+                  onChange={(e) => setCandidateCount(Number(e.target.value))}
+                >
+                  <option value={10}>10 kws</option>
+                  <option value={20}>20 kws</option>
+                  <option value={30}>30 kws</option>
+                  <option value={50}>50 kws</option>
+                </select>
+                <select
+                  className="select"
+                  value={maxGigsPerSearch}
+                  onChange={(e) => setMaxGigsPerSearch(Number(e.target.value))}
+                >
+                  <option value={12}>12/kw</option>
+                  <option value={15}>15/kw</option>
+                  <option value={24}>24/kw</option>
+                </select>
+              </div>
             </div>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginTop: 10 }}>
@@ -697,7 +733,7 @@ export function GigStudioPage(props: {
                   Live SEO Audit — Grade {audit.grade} ({audit.score}/100)
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                  11 SEO checks across title, tags, description, and packages
+                  Target: {draft.primaryKeyword.trim() || 'Not set'} · 11 SEO checks across title, tags, description &amp; packages
                 </div>
               </div>
             </div>

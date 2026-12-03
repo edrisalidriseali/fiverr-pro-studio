@@ -266,15 +266,34 @@ function buildFallbackCandidateBatch(params: {
     seedKeyword: seed
   }).map((c) => c.keyword);
 
-  const modifiers = ['fix', 'setup', 'integration', 'customization', 'optimization', 'migration', 'redesign', 'audit'];
-  const platforms = preset.subNicheExamples.slice(0, 6);
-  const expanded = [...generated];
-  for (const base of [seed, ...platforms]) {
-    for (const mod of modifiers) {
-      if (!base.toLowerCase().includes(mod)) {
-        expanded.push(`${base} ${mod}`.replace(/\s+/g, ' ').trim());
-      }
-    }
+  // Build 4-6 word hyper-specific micro-niche buyer queries anchored to the user's seed
+  const specificContexts = [
+    'core web vitals mobile optimization',
+    'dawn theme mobile optimization',
+    'product page lcp improvement',
+    'checkout page conversion optimization',
+    'elementor mobile responsiveness optimization',
+    'woocommerce product catalog optimization',
+    'for dropshipping ecommerce store',
+    'for saas waitlist website',
+    'for restaurant online ordering',
+    'for real estate booking site',
+    'with schema markup optimization',
+    'remove unused javascript optimization',
+    'lazy load images optimization',
+    'mobile navigation header conversion',
+    'appointment booking funnel integration'
+  ];
+  const seedWords = seed.toLowerCase().split(/\s+/).filter(Boolean);
+  const expanded: string[] = [];
+
+  for (const ctx of specificContexts) {
+    const ctxWords = ctx.split(/\s+/).filter((w) => !seedWords.includes(w));
+    const combined = `${seed} ${ctxWords.join(' ')}`.trim().split(/\s+/).slice(0, 6).join(' ');
+    if (combined.split(/\s+/).length >= 4) expanded.push(combined);
+  }
+  for (const g of generated) {
+    if (g.split(/\s+/).length >= 3) expanded.push(g);
   }
 
   const longTailKeywords: string[] = [];
@@ -304,7 +323,7 @@ function buildFallbackCandidateBatch(params: {
 
 /**
  * Generates fresh, non-duplicate long-tail Fiverr buyer keyword candidates + short-tail tag ideas via Gemini
- * before live Apify verification (never repeats previously verified keywords).
+ * before live verification (targeting 100–3,500 gigs, never repeating verified keywords).
  */
 export async function generateKeywordCandidatesWithGemini(params: {
   apiKey: string;
@@ -334,10 +353,10 @@ export async function generateKeywordCandidatesWithGemini(params: {
   const prompt = `Act as an expert Fiverr Micro-Niche SEO Researcher for "${preset.label}" (${preset.fiverrCategory}).
 User micro-niche seed: "${seed || preset.subNicheExamples[0]}"
 
-Generate exactly ${count} unique, specific Long-Tail Fiverr Buyer Keywords (3 to 5 English words each) likely to have LOW competition (500–2,000 gigs, real Fiverr <= 3,500) plus 10 Short-Tail Fiverr Tag candidates (each <= 20 chars and <= 3 words).
+Generate exactly ${count} ultra-specific Long-Tail Fiverr Buyer Keywords (4 to 6 English words each) likely to have ULTRA-LOW competition on Fiverr (100–1,500 gigs, max 3,500 gigs), plus 10 Short-Tail Fiverr Tag candidates (each <= 20 chars and <= 3 words).
 
 Rules:
-1. NEVER output overly generic 20k+ gig keywords (like "wordpress website", "landing page design", "nextjs website"). Combine [Specific Platform/Plugin/Tech] + [Specific Micro-Problem or Niche Industry].
+1. NEVER output broad 2–3 word 10k–60k gig keywords (like "shopify speed", "shopify speed fix", "wordpress landing page", "nextjs website"). Every keyword MUST combine the user's seed with [Specific Theme/Plugin/Page/Feature] + [Specific Industry or Technical Fix], e.g. "shopify dawn theme lcp speed optimization" or "elementor restaurant booking landing page".
 2. NEVER repeat any of these previously checked keywords: ${excludeText || 'None'}.
 3. NEVER include third-party tool names restricted by Fiverr titles (RankMath, Yoast, Ahrefs, SEMrush).
 
@@ -355,7 +374,7 @@ Return ONLY valid JSON:
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
-          temperature: 0.65,
+          temperature: 0.7,
           responseMimeType: 'application/json'
         }
       })
@@ -397,7 +416,7 @@ Return ONLY valid JSON:
     for (const kw of parsed.longTailKeywords ?? []) {
       const clean = String(kw).replace(BANNED_WORD_REGEX, '').replace(/\s+/g, ' ').trim();
       const lower = clean.toLowerCase();
-      if (!clean || clean.length < 4 || excluded.has(lower) || seen.has(lower)) continue;
+      if (!clean || clean.split(/\s+/).length < 3 || excluded.has(lower) || seen.has(lower)) continue;
       seen.add(lower);
       longTailKeywords.push(clean);
       if (longTailKeywords.length >= count) break;

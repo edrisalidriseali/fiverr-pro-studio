@@ -137,9 +137,15 @@ export function parseApifyDatasetItems(
       groups.set(key, bucket);
     }
 
-    // Handle datascoutlab market_summary rows
-    if (rec.recordType === 'market_summary' || typeof rec.totalGigsAvailable === 'number') {
-      const totalAvail = toFiniteNumber(rec.totalGigsAvailable ?? rec.totalResults);
+    // Handle market_summary rows or any item carrying total search result count
+    const rawTotalField =
+      rec.totalGigsAvailable ??
+      rec.totalResults ??
+      rec.totalGigs ??
+      rec.totalCount ??
+      rec.resultsCount;
+    if (rec.recordType === 'market_summary' || rawTotalField !== undefined) {
+      const totalAvail = toFiniteNumber(rawTotalField);
       if (totalAvail !== null && totalAvail >= 0) {
         bucket.totalGigsAvailable = Math.round(totalAvail);
       }
@@ -312,15 +318,17 @@ export async function fetchApifyRunAndDataset(params: {
 }
 
 /**
- * Filters Apify Fiverr results strictly to verified winning low-competition keywords
- * (500–3,500 Sweet Spot when totalGigsAvailable is known, or Page-1 0–2 review winners).
+ * Filters Fiverr results strictly to verified low-competition keywords
+ * with a known exact Fiverr gig count <= maxCompetitionGigs (never passes unverified 40k+ terms).
  */
 export function filterVerifiedPipelineKeywords(params: {
   groups: ApifyParsedKeywordGroup[];
   skillCategory: string;
   seedKeyword: string;
   candidateShortTags?: string[];
+  maxCompetitionGigs?: number;
 }): FilteredPipelineOutput {
+  const maxCap = Math.max(200, Math.min(10000, Number(params.maxCompetitionGigs ?? 3500)));
   const verifiedLongTail: VerifiedPipelineKeyword[] = [];
   const rejectedKeywords: FilteredPipelineOutput['rejectedKeywords'] = [];
   const verifiedCompetitorsPool: CompetitorGigSnapshot[] = [];
@@ -328,6 +336,7 @@ export function filterVerifiedPipelineKeywords(params: {
   for (const g of params.groups) {
     const competitors = g.competitors;
     const lowReviewWinnersCount = competitors.filter((c) => c.reviewsCount <= 2).length;
+    const totalOrdersInQueue = competitors.reduce((sum, c) => sum + Math.max(0, c.ordersInQueue), 0);
     const prices = competitors
       .map((c) => c.startingPriceUsd)
       .filter((p): p is number => typeof p === 'number' && p > 0)
@@ -354,24 +363,13 @@ export function filterVerifiedPipelineKeywords(params: {
 
     if (g.totalGigsAvailable !== null) {
       const exactTotal = g.totalGigsAvailable;
-      if (exactTotal >= 500 && exactTotal <= 3500) {
+      const hasActiveDemand =
+        exactTotal >= 250 || lowReviewWinnersCount >= 1 || totalOrdersInQueue >= 1;
+
+      if (exactTotal >= 50 && exactTotal <= maxCap && hasActiveDemand) {
         verifiedLongTail.push({
           keyword: g.keyword,
-          verifiedStatus: 'sweet_spot',
-          totalGigs: exactTotal,
-          isExactTotal: true,
-          sampledCount: competitors.length,
-          lowReviewWinnersCount,
-          medianPriceUsd,
-          avgDeliveryDays,
-          extractedTags,
-          competitors
-        });
-        verifiedCompetitorsPool.push(...competitors);
-      } else if (exactTotal >= 100 && exactTotal < 500 && lowReviewWinnersCount >= 1) {
-        verifiedLongTail.push({
-          keyword: g.keyword,
-          verifiedStatus: 'low_competition',
+          verifiedStatus: exactTotal <= 1000 ? 'sweet_spot' : 'low_competition',
           totalGigs: exactTotal,
           isExactTotal: true,
           sampledCount: competitors.length,
@@ -388,25 +386,11 @@ export function filterVerifiedPipelineKeywords(params: {
           totalGigs: exactTotal,
           isExactTotal: true,
           reason:
-            exactTotal > 3500
-              ? `Too competitive (${exactTotal.toLocaleString()} gigs > 3,500)`
+            exactTotal > maxCap
+              ? `Too competitive (${exactTotal.toLocaleString()} gigs > ${maxCap.toLocaleString()} limit)`
               : `Insufficient demand (${exactTotal} gigs)`
         });
       }
-    } else if (competitors.length > 0 && lowReviewWinnersCount >= 1) {
-      verifiedLongTail.push({
-        keyword: g.keyword,
-        verifiedStatus: 'winnable_page1',
-        totalGigs: competitors.length,
-        isExactTotal: false,
-        sampledCount: competitors.length,
-        lowReviewWinnersCount,
-        medianPriceUsd,
-        avgDeliveryDays,
-        extractedTags,
-        competitors
-      });
-      verifiedCompetitorsPool.push(...competitors);
     } else {
       rejectedKeywords.push({
         keyword: g.keyword,
@@ -415,17 +399,13 @@ export function filterVerifiedPipelineKeywords(params: {
         reason:
           competitors.length === 0
             ? 'No live Fiverr results returned'
-            : 'No 0–2 review sellers found on Page-1 sample'
+            : 'Exact total Fiverr gig count missing — rejected to block high-competition false positives'
       });
     }
   }
 
   verifiedLongTail.sort((a, b) => {
-    const rank = (s: VerifiedPipelineKeyword['verifiedStatus']) =>
-      s === 'sweet_spot' ? 3 : s === 'winnable_page1' ? 2 : 1;
-    if (rank(b.verifiedStatus) !== rank(a.verifiedStatus)) {
-      return rank(b.verifiedStatus) - rank(a.verifiedStatus);
-    }
+    if (a.totalGigs !== b.totalGigs) return a.totalGigs - b.totalGigs;
     return b.lowReviewWinnersCount - a.lowReviewWinnersCount;
   });
 

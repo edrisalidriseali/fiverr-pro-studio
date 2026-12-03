@@ -228,6 +228,7 @@ describe('Fiverr Pro Studio Backend API', async () => {
       skillCategory: 'web-development',
       seedKeyword: 'gloriafood website',
       candidateShortTags: ['gloriafood setup', 'restaurant site'],
+      maxCompetitionGigs: 3500,
       groups: [
         {
           keyword: 'nextjs saas landing page',
@@ -245,8 +246,23 @@ describe('Fiverr Pro Studio Backend API', async () => {
           ]
         },
         {
+          keyword: 'shopify speed',
+          totalGigsAvailable: null,
+          competitors: [
+            {
+              title: 'New seller shopify speed',
+              reviewsCount: 0,
+              ordersInQueue: 1,
+              startingPriceUsd: 30,
+              deliveryDays: 2,
+              hasVideo: false,
+              relatedTags: ['shopify speed']
+            }
+          ]
+        },
+        {
           keyword: 'gloriafood restaurant website',
-          totalGigsAvailable: 1120,
+          totalGigsAvailable: 820,
           competitors: [
             {
               title: 'Gloriafood restaurant ordering',
@@ -263,8 +279,28 @@ describe('Fiverr Pro Studio Backend API', async () => {
     });
     assert.equal(filtered.verifiedLongTail.length, 1);
     assert.equal(filtered.verifiedLongTail[0].keyword, 'gloriafood restaurant website');
-    assert.equal(filtered.rejectedKeywords.length, 1);
+    assert.equal(filtered.rejectedKeywords.length, 2);
     assert.equal(filtered.verifiedShortTailTags.length, 5);
+
+    const ultraLowFiltered = filterVerifiedPipelineKeywords({
+      skillCategory: 'web-development',
+      seedKeyword: 'gloriafood website',
+      maxCompetitionGigs: 1000,
+      groups: [
+        {
+          keyword: 'mid competition gig',
+          totalGigsAvailable: 1400,
+          competitors: []
+        },
+        {
+          keyword: 'gloriafood restaurant website',
+          totalGigsAvailable: 680,
+          competitors: []
+        }
+      ]
+    });
+    assert.equal(ultraLowFiltered.verifiedLongTail.length, 1);
+    assert.equal(ultraLowFiltered.verifiedLongTail[0].keyword, 'gloriafood restaurant website');
 
     const pipelineNoToken = await app.inject({
       method: 'POST',

@@ -458,9 +458,14 @@ export function buildApp(params: {
     });
 
     try {
+      const requestedActor = (body.actorId || '').trim();
+      const pipelineActor =
+        requestedActor && requestedActor !== 'standard_page1'
+          ? requestedActor
+          : 'deep_market_summary';
       const started = await startApifyRun({
         token: apifyToken,
-        actorId: body.actorId || config.apifyDefaultActor,
+        actorId: pipelineActor,
         keywords: candidates.longTailKeywords,
         maxGigsPerSearch: body.maxGigsPerSearch ?? 15,
         includeGigDetails: body.includeGigDetails ?? false
@@ -488,6 +493,7 @@ export function buildApp(params: {
       seedKeyword: string;
       candidateKeywords?: string[];
       candidateShortTags?: string[];
+      maxCompetitionGigs?: number;
       apifyToken?: string;
       geminiApiKey?: string;
     };
@@ -510,6 +516,7 @@ export function buildApp(params: {
       }
 
       const skillCategory = body.skillCategory || 'general';
+      const maxCap = Math.max(200, Math.min(10000, Number(body.maxCompetitionGigs ?? 3500)));
       const groups = parseApifyDatasetItems(result.items, body.candidateKeywords ?? []);
       await saveParsedApifyGroups(repo, skillCategory, groups);
 
@@ -517,7 +524,8 @@ export function buildApp(params: {
         groups,
         skillCategory,
         seedKeyword: body.seedKeyword || body.candidateKeywords?.[0] || 'fiverr service',
-        candidateShortTags: body.candidateShortTags
+        candidateShortTags: body.candidateShortTags,
+        maxCompetitionGigs: maxCap
       });
 
       const topWinner = filtered.verifiedLongTail[0];
@@ -531,13 +539,11 @@ export function buildApp(params: {
           rejectedKeywords: filtered.rejectedKeywords,
           verifiedShortTailTags: [],
           verifiedDraft: null,
-          warning:
-            'No keywords matched low-competition criteria. Try a more specific niche keyword.'
+          warning: `Checked ${filtered.rejectedKeywords.length} keywords: none verified <= ${maxCap.toLocaleString()} gigs on Fiverr. Try a narrower sub-niche seed or raise the competition limit.`
         };
       }
 
       const baseDraft = buildStarterDraftForSkill(skillCategory, topWinner.keyword);
-      const secondaryKeywords = filtered.verifiedLongTail.slice(1, 5).map((v) => v.keyword);
       const effectiveGeminiKey = body.geminiApiKey?.trim() || config.geminiApiKey;
 
       const optimized = await optimizeGigWithGemini({
@@ -547,7 +553,7 @@ export function buildApp(params: {
           ...baseDraft,
           primaryKeyword: topWinner.keyword,
           tags: filtered.verifiedShortTailTags,
-          description: `${baseDraft.description}\n\nRelated Services: ${secondaryKeywords.join(', ')}`
+          description: baseDraft.description
         },
         competitors: topWinner.competitors
       });

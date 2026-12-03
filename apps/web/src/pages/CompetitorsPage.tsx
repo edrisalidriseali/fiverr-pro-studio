@@ -21,35 +21,10 @@ export function CompetitorsPage(props: {
   onRefresh: () => Promise<void>;
 }) {
   const preset = useMemo(() => resolveSkillPreset(props.activeSkill), [props.activeSkill]);
-  const [keyword, setKeyword] = useState(() => preset.subNicheExamples[0] ?? 'nextjs landing page');
-  const [totalGigs, setTotalGigs] = useState(1850);
-  const [onlineSellers, setOnlineSellers] = useState(140);
-  const [rawJson, setRawJson] = useState(
-    JSON.stringify(
-      [
-        {
-          title: 'I will build a fast nextjs landing page',
-          reviewsCount: 1,
-          ordersInQueue: 3,
-          startingPriceUsd: 55,
-          deliveryDays: 2,
-          hasVideo: false,
-          relatedTags: ['nextjs landing page', 'nextjs developer', 'saas landing page']
-        },
-        {
-          title: 'I will create responsive react nextjs website',
-          reviewsCount: 14,
-          ordersInQueue: 4,
-          startingPriceUsd: 95,
-          deliveryDays: 4,
-          hasVideo: true,
-          relatedTags: ['nextjs website', 'react landing page', 'tailwind website']
-        }
-      ],
-      null,
-      2
-    )
-  );
+  const [keyword, setKeyword] = useState('');
+  const [totalGigs, setTotalGigs] = useState(0);
+  const [onlineSellers, setOnlineSellers] = useState(0);
+  const [rawJson, setRawJson] = useState('');
   const [status, setStatus] = useState('');
   const [selectedKwId, setSelectedKwId] = useState<string>(props.keywords[0]?.id ?? '');
 

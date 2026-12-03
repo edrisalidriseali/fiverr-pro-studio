@@ -2,6 +2,7 @@ import {
   SKILL_PRESETS,
   analyzeCompetitorGap,
   auditGigSeo,
+  buildEmptyDraftForSkill,
   buildStarterDraftForSkill,
   diagnoseGigRotation,
   evaluateKeyword,
@@ -483,7 +484,8 @@ export async function startVerifiedPipeline(payload: {
 }) {
   const apifyToken = getSavedApifyToken();
   const geminiApiKey = getSavedGeminiKey();
-  const actorId = getSavedApifyActor();
+  const savedMode = getSavedApifyActor();
+  const actorId = savedMode && savedMode !== 'standard_page1' ? savedMode : 'deep_market_summary';
   return apiFetch<{
     ok: boolean;
     runId: string;
@@ -510,6 +512,7 @@ export async function completeVerifiedPipeline(payload: {
   seedKeyword: string;
   candidateKeywords: string[];
   candidateShortTags: string[];
+  maxCompetitionGigs?: number;
 }) {
   const apifyToken = getSavedApifyToken();
   const geminiApiKey = getSavedGeminiKey();
@@ -573,6 +576,7 @@ export async function exportFullBackupJson(): Promise<unknown> {
 export {
   recommendTags,
   auditGigSeo,
+  buildEmptyDraftForSkill,
   buildStarterDraftForSkill,
   extractTagPool,
   generateSubNicheKeywords,
