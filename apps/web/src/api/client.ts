@@ -296,7 +296,7 @@ export async function deleteGigOnBackend(gigId: string) {
   });
 }
 
-export async function optimizeGigOnBackend(gigId: string) {
+export async function optimizeGigOnBackend(gigId: string, draft?: GigDraftInput) {
   const userKey = getSavedGeminiKey();
   return apiFetch<{
     optimized: {
@@ -314,7 +314,10 @@ export async function optimizeGigOnBackend(gigId: string) {
     savedVersion: ApiGigRecord['versions'][number];
   }>(`/api/gigs/${gigId}/optimize`, {
     method: 'POST',
-    body: JSON.stringify(userKey ? { geminiApiKey: userKey } : {})
+    body: JSON.stringify({
+      ...(userKey ? { geminiApiKey: userKey } : {}),
+      ...(draft ? { draft } : {})
+    })
   });
 }
 

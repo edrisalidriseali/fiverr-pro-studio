@@ -272,5 +272,24 @@ describe('Fiverr Pro Studio Backend API', async () => {
       payload: { skillCategory: 'web-development', seedKeyword: 'gloriafood website', apifyToken: '' }
     });
     assert.equal(pipelineNoToken.statusCode, 400);
+
+    // 7. Verify POST /api/gigs/:id/optimize uses edited draft primaryKeyword & skillCategory immediately
+    const listRes = await app.inject({ method: 'GET', url: '/api/gigs' });
+    const targetGigId = listRes.json().gigs[0].id;
+    const optRes = await app.inject({
+      method: 'POST',
+      url: `/api/gigs/${targetGigId}/optimize`,
+      payload: {
+        draft: {
+          skillCategory: 'web-development',
+          primaryKeyword: 'wordpress landing page'
+        }
+      }
+    });
+    assert.equal(optRes.statusCode, 200);
+    const optBody = optRes.json();
+    assert.equal(optBody.optimized.primaryKeyword, 'wordpress landing page');
+    assert.ok(optBody.optimized.title.toLowerCase().includes('wordpress landing page'));
+    assert.ok(optBody.optimized.description.toLowerCase().includes('wordpress landing page'));
   });
 });

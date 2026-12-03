@@ -124,7 +124,7 @@ export function GigStudioPage(props: {
 
   const handleGeminiOptimize = async () => {
     setErrorMsg('');
-    setBusyMsg('Optimizing & running 12-rule SEO checks...');
+    setBusyMsg('Optimizing gig copy & SEO...');
     try {
       let gigId = selectedGigId;
       if (!gigId) {
@@ -132,9 +132,10 @@ export function GigStudioPage(props: {
         gigId = created.id;
         setSelectedGigId(created.id);
       }
-      const res = await optimizeGigOnBackend(gigId);
+      const res = await optimizeGigOnBackend(gigId, draft);
       setDraft((prev) => ({
         ...prev,
+        skillCategory: res.savedVersion?.skillCategory || prev.skillCategory,
         title: res.optimized.title,
         primaryKeyword: res.optimized.primaryKeyword,
         tags: res.optimized.tags,

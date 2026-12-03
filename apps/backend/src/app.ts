@@ -224,7 +224,7 @@ export function buildApp(params: {
 
   app.post<{
     Params: { id: string };
-    Body: { geminiApiKey?: string };
+    Body: { geminiApiKey?: string; draft?: Partial<GigDraftInput> };
   }>('/api/gigs/:id/optimize', async (request, reply) => {
     if (!consumeRateLimit(`optimize:${request.ip}`, 15)) {
       return reply.code(429).send({ error: 'Optimization rate limit reached. Please try again in a few minutes.' });
@@ -233,29 +233,37 @@ export function buildApp(params: {
     if (!gig) return reply.code(404).send({ error: 'Gig not found.' });
 
     const latest = gig.versions[gig.versions.length - 1];
+    const incoming = request.body?.draft ?? {};
+    const effectiveDraft: GigDraftInput = {
+      ...latest,
+      ...incoming,
+      skillCategory: (incoming.skillCategory || latest.skillCategory).trim(),
+      primaryKeyword: (incoming.primaryKeyword || latest.primaryKeyword).trim()
+    };
+
     const kwRecord = repo
       .getState()
-      .keywords.find((k) => k.keyword.toLowerCase() === latest.primaryKeyword.toLowerCase());
+      .keywords.find((k) => k.keyword.toLowerCase() === effectiveDraft.primaryKeyword.toLowerCase());
 
     try {
       const optimized = await optimizeGigWithGemini({
         apiKey: request.body?.geminiApiKey || config.geminiApiKey,
         model: config.geminiModel,
-        draft: latest,
+        draft: effectiveDraft,
         competitors: kwRecord?.competitors
       });
 
       const savedVersion = await repo.addGigVersion(gig.id, {
-        skillCategory: latest.skillCategory,
-        subSkillName: latest.subSkillName,
-        subNicheAngle: latest.subNicheAngle,
+        skillCategory: effectiveDraft.skillCategory,
+        subSkillName: effectiveDraft.subSkillName || optimized.primaryKeyword,
+        subNicheAngle: effectiveDraft.subNicheAngle,
         title: optimized.title,
         primaryKeyword: optimized.primaryKeyword,
         tags: optimized.tags,
         description: optimized.description,
         packages: optimized.packages,
-        hasGigVideo: latest.hasGigVideo,
-        hasPortfolioPdf: latest.hasPortfolioPdf,
+        hasGigVideo: effectiveDraft.hasGigVideo,
+        hasPortfolioPdf: effectiveDraft.hasPortfolioPdf,
         source: 'gemini_ai',
         recommendedTags: optimized.tags,
         audit: optimized.audit
