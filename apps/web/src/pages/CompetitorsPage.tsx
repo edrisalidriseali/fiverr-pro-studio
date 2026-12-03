@@ -1,9 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  extractKeywordsFromPaste,
   generateSubNicheKeywords,
   getApiBaseUrl,
+  getSavedApifyActor,
   ingestCompetitorsOnBackend,
   resolveSkillPreset,
+  startApifyResearch,
+  syncApifyRun,
   type ApiKeywordRecord
 } from '../api/client.js';
 import { CopyButton } from '../components/CopyButton.js';
@@ -49,6 +53,122 @@ export function CompetitorsPage(props: {
   const [status, setStatus] = useState('');
   const [selectedKwId, setSelectedKwId] = useState<string>(props.keywords[0]?.id ?? '');
 
+  // Background Apify Research state (persisted runId so browser/PC can close mid-run)
+  const [apifyBatchInput, setApifyBatchInput] = useState('');
+  const [apifyActor, setApifyActor] = useState(getSavedApifyActor());
+  const [maxGigsPerSearch, setMaxGigsPerSearch] = useState(24);
+  const [includeGigDetails, setIncludeGigDetails] = useState(false);
+  const [apifyRunId, setApifyRunId] = useState(() => {
+    try {
+      return localStorage.getItem('fps-apify-last-run') ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [apifyRunKeywords, setApifyRunKeywords] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('fps-apify-last-kws');
+      return saved ? (JSON.parse(saved) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [apifyStatus, setApifyStatus] = useState('');
+  const [apifyPolling, setApifyPolling] = useState(false);
+
+  const parsedBatchKeywords = useMemo(() => extractKeywordsFromPaste(apifyBatchInput), [apifyBatchInput]);
+
+  useEffect(() => {
+    if (!apifyPolling || !apifyRunId) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      if (cancelled) return;
+      try {
+        const res = await syncApifyRun({
+          runId: apifyRunId,
+          skillCategory: props.activeSkill,
+          keywords: apifyRunKeywords
+        });
+        if (cancelled) return;
+        if (res.status === 'SUCCEEDED') {
+          setApifyPolling(false);
+          await props.onRefresh();
+          if (res.records[0]?.id) setSelectedKwId(res.records[0].id);
+          setApifyStatus(
+            `Completed! Saved ${res.records.length} keyword reports from ${res.rawItemCount ?? 0} real Fiverr rows (Cost: $${(res.usageTotalUsd ?? 0).toFixed(3)}).`
+          );
+        } else if (res.status === 'FAILED' || res.status === 'ABORTED' || res.status === 'TIMED-OUT') {
+          setApifyPolling(false);
+          setApifyStatus(`Apify run ${res.status}: ${res.statusMessage || 'Check Apify Console run logs.'}`);
+        } else {
+          setApifyStatus(`Running in Apify cloud (${res.status})... Safe to close tab and Sync later.`);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setApifyPolling(false);
+          setApifyStatus(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [apifyPolling, apifyRunId, apifyRunKeywords, props.activeSkill, props.onRefresh]);
+
+  const handleStartApify = async () => {
+    if (parsedBatchKeywords.length === 0) {
+      setApifyStatus('Paste keywords or a Gemini table first so we can extract Fiverr search terms.');
+      return;
+    }
+    setApifyStatus('Starting background Apify run...');
+    try {
+      const started = await startApifyResearch({
+        keywords: parsedBatchKeywords,
+        actorId: apifyActor,
+        maxGigsPerSearch,
+        includeGigDetails
+      });
+      setApifyRunId(started.runId);
+      setApifyRunKeywords(started.keywords);
+      try {
+        localStorage.setItem('fps-apify-last-run', started.runId);
+        localStorage.setItem('fps-apify-last-kws', JSON.stringify(started.keywords));
+      } catch {
+        // ignore storage errors
+      }
+      setApifyPolling(true);
+      setApifyStatus(`Run ${started.runId} started on Apify (${started.keywords.length} keywords). Checking progress...`);
+    } catch (err) {
+      setApifyStatus(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleManualSyncApify = async () => {
+    if (!apifyRunId) return;
+    setApifyStatus(`Checking Apify run ${apifyRunId}...`);
+    try {
+      const res = await syncApifyRun({
+        runId: apifyRunId,
+        skillCategory: props.activeSkill,
+        keywords: apifyRunKeywords
+      });
+      if (res.status === 'SUCCEEDED') {
+        setApifyPolling(false);
+        await props.onRefresh();
+        if (res.records[0]?.id) setSelectedKwId(res.records[0].id);
+        setApifyStatus(
+          `Synced ${res.records.length} keyword reports from ${res.rawItemCount ?? 0} real rows ($${(res.usageTotalUsd ?? 0).toFixed(3)}).`
+        );
+      } else {
+        setApifyStatus(`Current Apify status: ${res.status}. Click Sync again in a few seconds.`);
+      }
+    } catch (err) {
+      setApifyStatus(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const bookmarkletHref = buildFiverrCaptureBookmarklet(getApiBaseUrl(), props.activeSkill);
   const selectedKw = props.keywords.find((k) => k.id === selectedKwId) ?? props.keywords[0];
   const subNicheCandidates = useMemo(
@@ -87,6 +207,88 @@ export function CompetitorsPage(props: {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* Cloud Background Apify Fiverr Research Runner */}
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <strong>Apify Cloud Background Fiverr Research (Zero Browser Required)</strong>
+          <span className="badge badge-pass">Runs on Apify Servers · Free $5/mo Credit Compatible</span>
+        </div>
+        <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '6px 0 10px' }}>
+          Paste keywords OR an entire Gemini/ChatGPT Bangla+English table. Set your Apify Token in <strong>Settings</strong> first.
+        </p>
+        <textarea
+          className="textarea"
+          style={{ minHeight: 88 }}
+          placeholder="Paste 1–20 Fiverr keywords or an entire Gemini keyword table here..."
+          value={apifyBatchInput}
+          onChange={(e) => setApifyBatchInput(e.target.value)}
+        />
+        {parsedBatchKeywords.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>Extracted ({parsedBatchKeywords.length}):</span>
+            {parsedBatchKeywords.slice(0, 12).map((kw) => (
+              <span key={kw} className="badge">
+                {kw}
+              </span>
+            ))}
+            {parsedBatchKeywords.length > 12 && (
+              <span className="badge">+{parsedBatchKeywords.length - 12} more</span>
+            )}
+          </div>
+        )}
+        <div className="grid-3" style={{ marginTop: 10 }}>
+          <div>
+            <label className="field-label">Apify Fiverr Actor</label>
+            <select className="select" value={apifyActor} onChange={(e) => setApifyActor(e.target.value)}>
+              <option value="automation-lab/fiverr-scraper">automation-lab/fiverr-scraper ($2/1k · ★5.0)</option>
+              <option value="datascoutlab/fiverr-scraper">datascoutlab/fiverr-scraper ($10/1k · Market Summary)</option>
+              <option value="memo23/fiverr-scraper">memo23/fiverr-scraper ($1.70/1k · ★4.9)</option>
+              <option value="piotrv1001/fiverr-listings-scraper">piotrv1001/fiverr-listings-scraper ($1.50/1k)</option>
+            </select>
+          </div>
+          <div>
+            <label className="field-label">Max Gigs / Keyword (Credit Saver)</label>
+            <select
+              className="select"
+              value={maxGigsPerSearch}
+              onChange={(e) => setMaxGigsPerSearch(Number(e.target.value))}
+            >
+              <option value={12}>12 gigs (~$0.025/kw on Search)</option>
+              <option value={24}>24 gigs (~$0.05/kw on Search)</option>
+              <option value={48}>48 gigs (~$0.10/kw full Page-1)</option>
+            </select>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: 6 }}>
+            <label style={{ fontSize: 12.5 }}>
+              <input
+                type="checkbox"
+                checked={includeGigDetails}
+                onChange={(e) => setIncludeGigDetails(e.target.checked)}
+              />{' '}
+              Fetch Gig Tags &amp; Packages ($0.0065/gig)
+            </label>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
+          <button type="button" className="btn btn-primary" onClick={handleStartApify}>
+            Start Background Apify Run ({parsedBatchKeywords.length})
+          </button>
+          {apifyRunId && (
+            <button type="button" className="btn" onClick={handleManualSyncApify}>
+              Sync Run ({apifyRunId.slice(0, 8)}…)
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setApifyBatchInput(subNicheCandidates.map((c) => c.keyword).join('\n'))}
+          >
+            Load {subNicheCandidates.length} Studio Ideas
+          </button>
+          {apifyStatus && <span style={{ fontSize: 12.5, color: 'var(--accent-strong)' }}>{apifyStatus}</span>}
+        </div>
+      </div>
+
       <div className="grid-2">
         {/* 1-Click Browser Capture Bookmarklet */}
         <div className="card">

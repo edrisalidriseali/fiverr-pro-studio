@@ -20,6 +20,12 @@ import type { StudioRepository } from './db/repository.js';
 import { optimizeGigWithGemini } from './services/geminiClient.js';
 import { sendStructuredEmailAlert } from './services/emailNotifier.js';
 import { sendWhatsAppAlert } from './services/whatsappNotifier.js';
+import {
+  extractKeywordsFromRawText,
+  fetchApifyRunAndDataset,
+  parseApifyDatasetItems,
+  startApifyRun
+} from './services/apifyClient.js';
 import { runScheduledAudit } from './workers/auditWorker.js';
 
 function maskEmail(email: string): string {
@@ -271,6 +277,124 @@ export function buildApp(params: {
   });
 
   app.post<{
+    Body: {
+      keywords?: string[];
+      rawText?: string;
+      actorId?: string;
+      maxGigsPerSearch?: number;
+      includeGigDetails?: boolean;
+      apifyToken?: string;
+    };
+  }>('/api/competitors/apify/start', async (request, reply) => {
+    if (!consumeRateLimit('competitors:apify-start', 15)) {
+      return reply.code(429).send({ error: 'Apify run rate limit reached. Wait a few minutes.' });
+    }
+    const body = request.body ?? {};
+    const token = (body.apifyToken || config.apifyApiToken || '').trim();
+    const keywords =
+      Array.isArray(body.keywords) && body.keywords.length > 0
+        ? body.keywords.map((k) => k.trim()).filter(Boolean)
+        : extractKeywordsFromRawText(body.rawText ?? '');
+
+    try {
+      const started = await startApifyRun({
+        token,
+        actorId: body.actorId || config.apifyDefaultActor,
+        keywords,
+        maxGigsPerSearch: body.maxGigsPerSearch,
+        includeGigDetails: body.includeGigDetails
+      });
+      return reply.code(202).send({
+        ok: true,
+        ...started,
+        keywords
+      });
+    } catch (err) {
+      return reply.code(400).send({
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  });
+
+  app.post<{
+    Body: {
+      runId: string;
+      skillCategory: SkillCategoryId;
+      keywords?: string[];
+      apifyToken?: string;
+    };
+  }>('/api/competitors/apify/sync', async (request, reply) => {
+    const body = request.body;
+    if (!body?.runId) {
+      return reply.code(400).send({ error: 'runId is required.' });
+    }
+    const token = (body.apifyToken || config.apifyApiToken || '').trim();
+
+    try {
+      const result = await fetchApifyRunAndDataset({ token, runId: body.runId });
+      if (result.status !== 'SUCCEEDED') {
+        return {
+          ok: true,
+          status: result.status,
+          runId: result.runId,
+          usageTotalUsd: result.usageTotalUsd,
+          statusMessage: result.statusMessage,
+          records: []
+        };
+      }
+
+      const groups = parseApifyDatasetItems(result.items, body.keywords ?? []);
+      const savedRecords = [];
+      for (const group of groups) {
+        const competitors = group.competitors;
+        const page1LowReviewCount = competitors.filter((c) => c.reviewsCount <= 2).length;
+        const page1OrdersInQueueCount = competitors.reduce((sum, c) => sum + Math.max(0, c.ordersInQueue), 0);
+        const reportedTotal = group.totalGigsAvailable ?? competitors.length;
+
+        const evaluation = evaluateKeyword({
+          skillCategory: body.skillCategory || 'general',
+          mainSubject: group.keyword,
+          keyword: group.keyword,
+          totalGigs: reportedTotal,
+          page1LowReviewCount,
+          page1OrdersInQueueCount,
+          recentOrderVelocity: page1LowReviewCount > 0 ? 'medium' : 'unknown'
+        });
+
+        const gapReport = analyzeCompetitorGap({
+          skillCategory: body.skillCategory || 'general',
+          keyword: group.keyword,
+          competitors
+        });
+
+        const record = await repo.upsertKeywordResearch({
+          skillCategory: body.skillCategory || 'general',
+          mainSubject: group.keyword,
+          keyword: group.keyword,
+          totalGigs: reportedTotal,
+          evaluation,
+          competitors,
+          gapReport
+        });
+        savedRecords.push(record);
+      }
+
+      return {
+        ok: true,
+        status: result.status,
+        runId: result.runId,
+        usageTotalUsd: result.usageTotalUsd,
+        rawItemCount: result.items.length,
+        records: savedRecords
+      };
+    } catch (err) {
+      return reply.code(400).send({
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  });
+
+  app.post<{
     Params: { id: string };
     Body: { capturedAt?: string; impressions: number; clicks: number; orders: number };
   }>('/api/gigs/:id/analytics', async (request, reply) => {
@@ -339,7 +463,9 @@ export function buildApp(params: {
         ...raw,
         alertEmail: maskEmail(raw.alertEmail),
         whatsappPhone: maskPhone(raw.whatsappPhone)
-      }
+      },
+      apifyConfigured: Boolean(config.apifyApiToken),
+      apifyDefaultActor: config.apifyDefaultActor
     };
   });
 

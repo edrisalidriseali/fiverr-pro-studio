@@ -5,6 +5,7 @@ import {
   buildStarterDraftForSkill,
   diagnoseGigRotation,
   evaluateKeyword,
+  extractKeywordsFromRawText,
   extractTagPool,
   generateSubNicheKeywords,
   recommendTags,
@@ -169,6 +170,45 @@ export function setSavedGeminiKey(key: string): void {
   } catch {
     // ignore storage restriction
   }
+}
+
+export function getSavedApifyToken(): string {
+  try {
+    return localStorage.getItem('fps-apify-token') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setSavedApifyToken(token: string): void {
+  try {
+    const clean = token.trim();
+    if (clean) localStorage.setItem('fps-apify-token', clean);
+    else localStorage.removeItem('fps-apify-token');
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+export function getSavedApifyActor(): string {
+  try {
+    return localStorage.getItem('fps-apify-actor') || 'automation-lab/fiverr-scraper';
+  } catch {
+    return 'automation-lab/fiverr-scraper';
+  }
+}
+
+export function setSavedApifyActor(actorId: string): void {
+  try {
+    const clean = actorId.trim() || 'automation-lab/fiverr-scraper';
+    localStorage.setItem('fps-apify-actor', clean);
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+export function extractKeywordsFromPaste(rawText: string, limit = 50): string[] {
+  return extractKeywordsFromRawText(rawText, limit);
 }
 
 export async function checkBackendHealth(): Promise<boolean> {
@@ -354,6 +394,67 @@ export async function fetchNotificationSettings(): Promise<NotificationSettings 
   } catch {
     return null;
   }
+}
+
+export async function fetchSettingsStatus(): Promise<{
+  settings: NotificationSettings;
+  apifyConfigured?: boolean;
+  apifyDefaultActor?: string;
+} | null> {
+  try {
+    return await apiFetch('/api/settings/notifications');
+  } catch {
+    return null;
+  }
+}
+
+export async function startApifyResearch(payload: {
+  keywords?: string[];
+  rawText?: string;
+  actorId?: string;
+  maxGigsPerSearch?: number;
+  includeGigDetails?: boolean;
+}) {
+  const token = getSavedApifyToken();
+  const actorId = payload.actorId || getSavedApifyActor();
+  return apiFetch<{
+    ok: boolean;
+    runId: string;
+    status: string;
+    datasetId: string;
+    actorId: string;
+    keywords: string[];
+  }>('/api/competitors/apify/start', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...payload,
+      actorId,
+      ...(token ? { apifyToken: token } : {})
+    })
+  });
+}
+
+export async function syncApifyRun(payload: {
+  runId: string;
+  skillCategory: string;
+  keywords: string[];
+}) {
+  const token = getSavedApifyToken();
+  return apiFetch<{
+    ok: boolean;
+    status: string;
+    runId: string;
+    usageTotalUsd?: number;
+    rawItemCount?: number;
+    statusMessage?: string;
+    records: ApiKeywordRecord[];
+  }>('/api/competitors/apify/sync', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...payload,
+      ...(token ? { apifyToken: token } : {})
+    })
+  });
 }
 
 export async function saveNotificationSettings(patch: Partial<NotificationSettings>) {

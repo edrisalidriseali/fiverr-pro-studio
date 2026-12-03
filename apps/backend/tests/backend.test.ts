@@ -6,6 +6,12 @@ import { after, describe, it } from 'node:test';
 import { loadConfig } from '../src/config.js';
 import { StudioRepository } from '../src/db/repository.js';
 import { buildApp } from '../src/app.js';
+import {
+  buildApifyRunInput,
+  extractKeywordsFromRawText,
+  normalizeApifyActorSlug,
+  parseApifyDatasetItems
+} from '../src/services/apifyClient.js';
 
 describe('Fiverr Pro Studio Backend API', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fps-backend-test-'));
@@ -147,5 +153,61 @@ describe('Fiverr Pro Studio Backend API', async () => {
     });
     assert.equal(auditRes.statusCode, 200);
     assert.ok(auditRes.json().summary.alertsCreated >= 1);
+  });
+
+  it('normalizes Apify Fiverr datasets, extracts Gemini table keywords, and validates Apify start route', async () => {
+    const pastedTable = [
+      '১\twoocommerce custom checkout page\t~৪০০ – ৭৫০\tE-Commerce & WordPress',
+      '২\tgloriafood website\tLong-Tail\tWordPress',
+      '৩\tschema markup and rich snippets\tTechnical SEO'
+    ].join('\n');
+    const extracted = extractKeywordsFromRawText(pastedTable);
+    assert.deepEqual(extracted, [
+      'woocommerce custom checkout page',
+      'gloriafood website',
+      'schema markup and rich snippets'
+    ]);
+
+    assert.equal(normalizeApifyActorSlug('automation-lab/fiverr-scraper'), 'automation-lab~fiverr-scraper');
+    const autoLabInput = buildApifyRunInput({
+      actorSlug: 'automation-lab~fiverr-scraper',
+      keywords: extracted,
+      maxGigsPerSearch: 24,
+      includeGigDetails: false
+    });
+    assert.deepEqual(autoLabInput.searchQueries, extracted);
+    assert.equal(autoLabInput.maxGigsPerSearch, 24);
+
+    const parsed = parseApifyDatasetItems(
+      [
+        {
+          recordType: 'market_summary',
+          query: 'gloriafood website',
+          totalGigsAvailable: 820
+        },
+        {
+          type: 'gig',
+          query: 'gloriafood website',
+          title: 'I will setup gloriafood online ordering on wordpress',
+          price: 45,
+          buyingReviewCount: 1,
+          tags: ['gloriafood website', 'restaurant website'],
+          packages: [{ price: 45, deliveryDays: 2 }]
+        }
+      ],
+      ['gloriafood website']
+    );
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].totalGigsAvailable, 820);
+    assert.equal(parsed[0].competitors[0].reviewsCount, 1);
+    assert.equal(parsed[0].competitors[0].deliveryDays, 2);
+    assert.deepEqual(parsed[0].competitors[0].relatedTags, ['gloriafood website', 'restaurant website']);
+
+    const failStart = await app.inject({
+      method: 'POST',
+      url: '/api/competitors/apify/start',
+      payload: { keywords: ['gloriafood website'], apifyToken: '' }
+    });
+    assert.equal(failStart.statusCode, 400);
   });
 });

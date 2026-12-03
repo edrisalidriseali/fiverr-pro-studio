@@ -28,6 +28,8 @@ export interface AppConfig {
   whatsappCloudToken: string;
   whatsappPhoneNumberId: string;
   whatsappWebhookUrl: string;
+  apifyApiToken: string;
+  apifyDefaultActor: string;
   dataFilePath: string;
 }
 
@@ -54,6 +56,8 @@ export function loadConfig(): AppConfig {
     whatsappCloudToken: process.env.WHATSAPP_CLOUD_TOKEN ?? '',
     whatsappPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID ?? '',
     whatsappWebhookUrl: process.env.WHATSAPP_WEBHOOK_URL ?? '',
+    apifyApiToken: process.env.APIFY_API_TOKEN ?? '',
+    apifyDefaultActor: process.env.APIFY_ACTOR_ID ?? 'automation-lab/fiverr-scraper',
     dataFilePath: path.resolve(__dirname, '../data/studio-db.json')
   };
 }

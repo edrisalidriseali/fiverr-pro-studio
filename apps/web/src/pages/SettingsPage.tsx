@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
   exportFullBackupJson,
-  fetchNotificationSettings,
+  fetchSettingsStatus,
   getApiBaseUrl,
+  getSavedApifyActor,
+  getSavedApifyToken,
   getSavedGeminiKey,
   saveNotificationSettings,
   sendTestEmailAlert,
   sendTestWhatsAppAlert,
   setApiBaseUrl,
+  setSavedApifyActor,
+  setSavedApifyToken,
   setSavedGeminiKey,
   type NotificationSettings
 } from '../api/client.js';
@@ -21,6 +25,9 @@ export function SettingsPage(props: {
 }) {
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
   const [geminiKey, setGeminiKey] = useState(getSavedGeminiKey());
+  const [apifyToken, setApifyToken] = useState(getSavedApifyToken());
+  const [apifyActor, setApifyActor] = useState(getSavedApifyActor());
+  const [serverApifyReady, setServerApifyReady] = useState(false);
   const [scheme, setScheme] = useState<ColorSchemePref>(() => {
     try {
       const saved = localStorage.getItem('fps-color-scheme');
@@ -41,8 +48,13 @@ export function SettingsPage(props: {
   const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
-    fetchNotificationSettings().then((s) => {
-      if (s) setSettings(s);
+    fetchSettingsStatus().then((res) => {
+      if (!res) return;
+      setSettings(res.settings);
+      setServerApifyReady(Boolean(res.apifyConfigured));
+      if (!localStorage.getItem('fps-apify-actor') && res.apifyDefaultActor) {
+        setApifyActor(res.apifyDefaultActor);
+      }
     });
   }, []);
 
@@ -64,6 +76,8 @@ export function SettingsPage(props: {
   const handleSaveAll = async () => {
     setApiBaseUrl(apiUrl);
     setSavedGeminiKey(geminiKey);
+    setSavedApifyToken(apifyToken);
+    setSavedApifyActor(apifyActor);
     try {
       await saveNotificationSettings(settings);
       setFeedback('Settings saved cleanly.');
@@ -129,6 +143,36 @@ export function SettingsPage(props: {
                 value={geminiKey}
                 onChange={(e) => setGeminiKey(e.target.value)}
               />
+            </div>
+            <div>
+              <label className="field-label">
+                Apify API Token (Free $5/mo tier — stored only in your browser){' '}
+                <span className={`badge ${apifyToken || serverApifyReady ? 'badge-pass' : ''}`}>
+                  {apifyToken ? 'Browser Token Set' : serverApifyReady ? 'Server Env Set' : 'Not Set'}
+                </span>
+              </label>
+              <input
+                className="input"
+                type="password"
+                placeholder="apify_api_..."
+                value={apifyToken}
+                onChange={(e) => setApifyToken(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="field-label">Default Apify Fiverr Actor</label>
+              <select className="select" value={apifyActor} onChange={(e) => setApifyActor(e.target.value)}>
+                <option value="automation-lab/fiverr-scraper">
+                  automation-lab/fiverr-scraper ($2.00/1k · ★5.0 · Best Value)
+                </option>
+                <option value="datascoutlab/fiverr-scraper">
+                  datascoutlab/fiverr-scraper ($10.00/1k · Includes totalGigsAvailable)
+                </option>
+                <option value="memo23/fiverr-scraper">memo23/fiverr-scraper ($1.70/1k · ★4.9)</option>
+                <option value="piotrv1001/fiverr-listings-scraper">
+                  piotrv1001/fiverr-listings-scraper ($1.50/1k · ★5.0)
+                </option>
+              </select>
             </div>
           </div>
         </div>

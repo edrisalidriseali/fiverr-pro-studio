@@ -87,3 +87,67 @@ export function evaluateKeyword(input: KeywordEvaluationInput): KeywordEvaluatio
     bannedToolsDetected
   };
 }
+
+/**
+ * Extracts clean English Fiverr buyer search phrases from pasted lists or Gemini tables.
+ */
+export function extractKeywordsFromRawText(rawText: string, limit = 50): string[] {
+  if (!rawText || typeof rawText !== 'string') return [];
+
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  const blockedExact = new Set([
+    'keyword',
+    'long-tail keyword',
+    'short-tail',
+    'long-tail',
+    'wordpress',
+    'custom',
+    'wordpress / custom',
+    'website development',
+    'landing pages',
+    'e-commerce development',
+    'custom websites'
+  ]);
+
+  for (const line of rawText.split(/\r?\n/)) {
+    const isTableRow = line.includes('\t') || line.includes('|');
+    const segments = line.includes('\t')
+      ? line.split('\t')
+      : line.includes('|')
+        ? line.split('|')
+        : line.split(',');
+
+    for (const seg of segments) {
+      const cleaned = seg
+        .replace(/^[\s*\-•.\d০-৯)]+/, '')
+        .replace(/[`"'()]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (!cleaned) continue;
+      if (!/^[a-zA-Z][a-zA-Z0-9.+/-]*(?:\s+[a-zA-Z0-9.+/-]+){1,6}$/.test(cleaned)) continue;
+
+      const lower = cleaned.toLowerCase();
+      if (
+        blockedExact.has(lower) ||
+        lower.startsWith('exact fiverr') ||
+        lower.startsWith('estimated gig') ||
+        lower.startsWith('buyer intent') ||
+        lower.startsWith('skill category') ||
+        lower.length < 4 ||
+        lower.length > 80 ||
+        seen.has(lower)
+      ) {
+        continue;
+      }
+      seen.add(lower);
+      unique.push(cleaned);
+      if (unique.length >= limit) return unique;
+      // Only take the first valid keyword column per multi-column table row
+      if (isTableRow) break;
+    }
+  }
+
+  return unique;
+}
