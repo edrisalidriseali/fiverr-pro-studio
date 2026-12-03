@@ -40,7 +40,7 @@ export function LaunchAndAuditPage() {
       <div className="grid-2">
         <div className="card">
           <strong style={{ display: 'block', marginBottom: 10 }}>
-            Account Approval Pre-Flight Checklist (Videos 3, 6, 8)
+            Account Approval Checklist
           </strong>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
             {ACCOUNT_ITEMS.map((item) => (
@@ -54,7 +54,7 @@ export function LaunchAndAuditPage() {
 
         <div className="card">
           <strong style={{ display: 'block', marginBottom: 10 }}>
-            7-Day Gig Boost & Rotation Checklist (Videos 1, 5, 9, 10)
+            7-Day Launch & Growth Checklist
           </strong>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
             {SEVEN_DAY_BOOST_ITEMS.map((item) => (

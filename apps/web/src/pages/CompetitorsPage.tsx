@@ -95,13 +95,13 @@ export function CompetitorsPage(props: {
           await props.onRefresh();
           if (res.records[0]?.id) setSelectedKwId(res.records[0].id);
           setApifyStatus(
-            `Completed! Saved ${res.records.length} keyword reports from ${res.rawItemCount ?? 0} real Fiverr rows (Cost: $${(res.usageTotalUsd ?? 0).toFixed(3)}).`
+            `Completed: saved ${res.records.length} keyword reports from ${res.rawItemCount ?? 0} live listings.`
           );
         } else if (res.status === 'FAILED' || res.status === 'ABORTED' || res.status === 'TIMED-OUT') {
           setApifyPolling(false);
-          setApifyStatus(`Apify run ${res.status}: ${res.statusMessage || 'Check Apify Console run logs.'}`);
+          setApifyStatus('Live market scan could not finish. Please retry in a moment.');
         } else {
-          setApifyStatus(`Running in Apify cloud (${res.status})... Safe to close tab and Sync later.`);
+          setApifyStatus(`Scanning live Fiverr market (${res.status})...`);
         }
       } catch (err) {
         if (!cancelled) {
@@ -119,10 +119,10 @@ export function CompetitorsPage(props: {
 
   const handleStartApify = async () => {
     if (parsedBatchKeywords.length === 0) {
-      setApifyStatus('Paste keywords or a Gemini table first so we can extract Fiverr search terms.');
+      setApifyStatus('Paste keywords or a keyword table first.');
       return;
     }
-    setApifyStatus('Starting background Apify run...');
+    setApifyStatus('Starting live market scan...');
     try {
       const started = await startApifyResearch({
         keywords: parsedBatchKeywords,
@@ -139,7 +139,7 @@ export function CompetitorsPage(props: {
         // ignore storage errors
       }
       setApifyPolling(true);
-      setApifyStatus(`Run ${started.runId} started on Apify (${started.keywords.length} keywords). Checking progress...`);
+      setApifyStatus(`Scan started (${started.keywords.length} keywords). Checking live progress...`);
     } catch (err) {
       setApifyStatus(err instanceof Error ? err.message : String(err));
     }
@@ -147,7 +147,7 @@ export function CompetitorsPage(props: {
 
   const handleManualSyncApify = async () => {
     if (!apifyRunId) return;
-    setApifyStatus(`Checking Apify run ${apifyRunId}...`);
+    setApifyStatus('Checking live scan results...');
     try {
       const res = await syncApifyRun({
         runId: apifyRunId,
@@ -159,10 +159,10 @@ export function CompetitorsPage(props: {
         await props.onRefresh();
         if (res.records[0]?.id) setSelectedKwId(res.records[0].id);
         setApifyStatus(
-          `Synced ${res.records.length} keyword reports from ${res.rawItemCount ?? 0} real rows ($${(res.usageTotalUsd ?? 0).toFixed(3)}).`
+          `Synced ${res.records.length} keyword reports from ${res.rawItemCount ?? 0} live listings.`
         );
       } else {
-        setApifyStatus(`Current Apify status: ${res.status}. Click Sync again in a few seconds.`);
+        setApifyStatus(`Scan status: ${res.status}. Click Sync again shortly.`);
       }
     } catch (err) {
       setApifyStatus(err instanceof Error ? err.message : String(err));
@@ -207,25 +207,25 @@ export function CompetitorsPage(props: {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* Cloud Background Apify Fiverr Research Runner */}
+      {/* Batch Live Fiverr Market Scan */}
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <strong>Apify Cloud Background Fiverr Research (Zero Browser Required)</strong>
-          <span className="badge badge-pass">Runs on Apify Servers · Free $5/mo Credit Compatible</span>
+          <strong>Batch Live Market Scan</strong>
+          <span className="badge badge-pass">Automated Live Fiverr Check</span>
         </div>
         <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '6px 0 10px' }}>
-          Paste keywords OR an entire Gemini/ChatGPT Bangla+English table. Set your Apify Token in <strong>Settings</strong> first.
+          Paste keywords or a spreadsheet table below to analyze live competition, pricing, and page-1 seller opportunities.
         </p>
         <textarea
           className="textarea"
           style={{ minHeight: 88 }}
-          placeholder="Paste 1–20 Fiverr keywords or an entire Gemini keyword table here..."
+          placeholder="Paste 1–20 buyer keywords or a table here..."
           value={apifyBatchInput}
           onChange={(e) => setApifyBatchInput(e.target.value)}
         />
         {parsedBatchKeywords.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-            <span style={{ fontSize: 12, fontWeight: 600 }}>Extracted ({parsedBatchKeywords.length}):</span>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>Detected ({parsedBatchKeywords.length}):</span>
             {parsedBatchKeywords.slice(0, 12).map((kw) => (
               <span key={kw} className="badge">
                 {kw}
@@ -238,24 +238,24 @@ export function CompetitorsPage(props: {
         )}
         <div className="grid-3" style={{ marginTop: 10 }}>
           <div>
-            <label className="field-label">Apify Fiverr Actor</label>
+            <label className="field-label">Search Engine Mode</label>
             <select className="select" value={apifyActor} onChange={(e) => setApifyActor(e.target.value)}>
-              <option value="automation-lab/fiverr-scraper">automation-lab/fiverr-scraper ($2/1k · ★5.0)</option>
-              <option value="datascoutlab/fiverr-scraper">datascoutlab/fiverr-scraper ($10/1k · Market Summary)</option>
-              <option value="memo23/fiverr-scraper">memo23/fiverr-scraper ($1.70/1k · ★4.9)</option>
-              <option value="piotrv1001/fiverr-listings-scraper">piotrv1001/fiverr-listings-scraper ($1.50/1k)</option>
+              <option value="standard_page1">Standard Page-1 Scan</option>
+              <option value="deep_market_summary">Full Market Summary (Exact Gig Count)</option>
+              <option value="extended_catalog">Extended Listing Scan</option>
+              <option value="compact_catalog">Compact Listing Scan</option>
             </select>
           </div>
           <div>
-            <label className="field-label">Max Gigs / Keyword (Credit Saver)</label>
+            <label className="field-label">Scan Depth</label>
             <select
               className="select"
               value={maxGigsPerSearch}
               onChange={(e) => setMaxGigsPerSearch(Number(e.target.value))}
             >
-              <option value={12}>12 gigs (~$0.025/kw on Search)</option>
-              <option value={24}>24 gigs (~$0.05/kw on Search)</option>
-              <option value={48}>48 gigs (~$0.10/kw full Page-1)</option>
+              <option value={12}>Quick (12 listings/kw)</option>
+              <option value={24}>Standard (24 listings/kw)</option>
+              <option value={48}>Full Page-1 (48 listings/kw)</option>
             </select>
           </div>
           <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: 6 }}>
@@ -265,17 +265,17 @@ export function CompetitorsPage(props: {
                 checked={includeGigDetails}
                 onChange={(e) => setIncludeGigDetails(e.target.checked)}
               />{' '}
-              Fetch Gig Tags &amp; Packages ($0.0065/gig)
+              Extract Competitor Tags &amp; Packages
             </label>
           </div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
           <button type="button" className="btn btn-primary" onClick={handleStartApify}>
-            Start Background Apify Run ({parsedBatchKeywords.length})
+            Start Market Scan ({parsedBatchKeywords.length})
           </button>
           {apifyRunId && (
             <button type="button" className="btn" onClick={handleManualSyncApify}>
-              Sync Run ({apifyRunId.slice(0, 8)}…)
+              Sync Results
             </button>
           )}
           <button
@@ -283,18 +283,18 @@ export function CompetitorsPage(props: {
             className="btn"
             onClick={() => setApifyBatchInput(subNicheCandidates.map((c) => c.keyword).join('\n'))}
           >
-            Load {subNicheCandidates.length} Studio Ideas
+            Load {subNicheCandidates.length} Niche Ideas
           </button>
           {apifyStatus && <span style={{ fontSize: 12.5, color: 'var(--accent-strong)' }}>{apifyStatus}</span>}
         </div>
       </div>
 
       <div className="grid-2">
-        {/* 1-Click Browser Capture Bookmarklet */}
+        {/* Browser Quick Capture */}
         <div className="card">
-          <strong>1-Click Fiverr Search Capture (Zero Extension Needed)</strong>
+          <strong>Browser Quick Capture</strong>
           <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '6px 0 12px' }}>
-            Drag this button to Chrome&apos;s bookmarks bar (or copy it). When searching any keyword on Fiverr in your real browser, click it once to send Page-1 competitors straight into your Repository!
+            Drag this button to Chrome&apos;s bookmarks bar. Click it while viewing any Fiverr search page to import Page-1 listings directly.
           </p>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <a className="btn btn-primary" href={bookmarkletHref}>
@@ -332,18 +332,13 @@ export function CompetitorsPage(props: {
         </div>
       </div>
 
-      {/* 12-Video Deterministic Keyword Research Explorer (Zero Guesswork) */}
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-          <strong>
-            12-Video Exact Keyword Discovery ({preset.label}) — {subNicheCandidates.length} Sub-Niche Ideas
-          </strong>
-          <span className="badge badge-pass">
-            Rule: 500–3,500 Gigs + Page-1 (0–2 Reviews) + Orders in Queue &gt; 0 (Zero Guessed Volume)
-          </span>
-        </div>
-        <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 10 }}>
-          Click &ldquo;Verify on Fiverr&rdquo; for any sub-niche keyword below, check real Fiverr total gig count &amp; Orders in Queue, then run the Bookmarklet on Fiverr search or enter the exact Total Gigs count on the right.
+      {/* Suggested Sub-Niche Discovery */}
+      <details className="card">
+        <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>
+          Starter Sub-Niche Ideas ({preset.label}) — {subNicheCandidates.length} Candidates
+        </summary>
+        <div style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '8px 0 10px' }}>
+          Target: 500–3,500 gigs with new-seller (0–2 review) winners and active queue orders.
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {subNicheCandidates.map((c) => (
@@ -385,13 +380,13 @@ export function CompetitorsPage(props: {
             </div>
           ))}
         </div>
-      </div>
+      </details>
 
       {/* Selected Keyword Gap Benchmark Cards */}
       {selectedKw?.gapReport && (
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <strong>Market Gap Report: &ldquo;{selectedKw.keyword}&rdquo; (100% Captured Real Metrics)</strong>
+            <strong>Market Gap Report: &ldquo;{selectedKw.keyword}&rdquo;</strong>
             <span className={`badge ${selectedKw.evaluation.verdict === 'sweet_spot' ? 'badge-pass' : 'badge-warn'}`}>
               {selectedKw.evaluation.verdict} ({selectedKw.evaluation.winnabilityScore}/100)
             </span>
@@ -408,9 +403,9 @@ export function CompetitorsPage(props: {
               }}
             >
               <strong style={{ color: 'var(--danger)' }}>
-                TOO COMPETITIVE ({selectedKw.totalGigs.toLocaleString()} gigs &ge; 5,000 limit from Videos 4 &amp; 10):
+                High Competition ({selectedKw.totalGigs.toLocaleString()} gigs):
               </strong>{' '}
-              Do NOT publish on this broad keyword. Test one of these narrower Long-Tail Pivot Candidates on Fiverr to hit 500–3,500 gigs:
+              Try narrowing to one of these specific long-tail angles instead:
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                 {pivotSuggestions.map((p) => (
                   <a

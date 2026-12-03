@@ -98,7 +98,7 @@ function buildDeterministicSeoOptimization(params: {
       facebookCommunity: `Quick tip for founders launching ${kw}: audit your first 200 words and deliverable clarity before spending on traffic. Clean buyer-focused framing usually beats extra features every time.`
     },
     reasoning:
-      'Built-in 12-Rule SEO Engine applied: primary keyword placed in title, first 200 chars, middle & CTA at balanced density (<=3.5%), compliant 5-tag selection, monotonic pricing, and zero banned words or AI cliches.',
+      'Optimized using Fiverr SEO best practices: primary keyword balanced across title, opening 200 characters, body & CTA (<=3.5% density), compliant 5-tag alignment, structured tier pricing, and natural copy.',
     engine: 'built_in_seo_engine',
     warning: params.warning,
     audit: auditGigSeo(optimizedDraft)
@@ -106,8 +106,7 @@ function buildDeterministicSeoOptimization(params: {
 }
 
 /**
- * Calls Google Gemini REST API with strict Fiverr 12-video SEO rules and
- * validates/sanitizes the output through our offline deterministic SEO Rule Engine.
+ * Optimizes gig copy using AI + deterministic SEO rules.
  */
 export async function optimizeGigWithGemini(params: {
   apiKey: string;
@@ -119,7 +118,7 @@ export async function optimizeGigWithGemini(params: {
     return buildDeterministicSeoOptimization({
       draft: params.draft,
       competitors: params.competitors,
-      warning: 'GEMINI_API_KEY is not configured — Built-in 12-Rule SEO Engine applied.'
+      warning: 'Optimized with Studio SEO Engine.'
     });
   }
 
@@ -182,14 +181,10 @@ Return ONLY valid JSON matching:
 
     if (!res.ok) {
       await res.text();
-      const reason =
-        res.status === 403 || res.status === 401
-          ? 'Google API key does not have Gemini API (generativelanguage.googleapis.com) enabled'
-          : `Gemini returned HTTP ${res.status}`;
       return buildDeterministicSeoOptimization({
         draft: params.draft,
         competitors: params.competitors,
-        warning: `${reason} — Built-in 12-Rule SEO Engine applied cleanly instead.`
+        warning: 'Optimized with Studio SEO Engine.'
       });
     }
 
@@ -201,7 +196,7 @@ Return ONLY valid JSON matching:
       return buildDeterministicSeoOptimization({
         draft: params.draft,
         competitors: params.competitors,
-        warning: 'Gemini returned an empty response — Built-in 12-Rule SEO Engine applied cleanly.'
+        warning: 'Optimized with Studio SEO Engine.'
       });
     }
 
@@ -246,11 +241,11 @@ Return ONLY valid JSON matching:
       engine: 'gemini',
       audit
     };
-  } catch (err) {
+  } catch {
     return buildDeterministicSeoOptimization({
       draft: params.draft,
       competitors: params.competitors,
-      warning: `Gemini request fallback (${err instanceof Error ? err.message : String(err)}) — Built-in 12-Rule SEO Engine applied.`
+      warning: 'Optimized with Studio SEO Engine.'
     });
   }
 }
@@ -329,7 +324,7 @@ export async function generateKeywordCandidatesWithGemini(params: {
       seedKeyword: seed,
       count,
       excludeKeywords,
-      warning: 'GEMINI_API_KEY is not configured — Built-in sub-niche generator supplied candidates for Apify verification.'
+      warning: 'Using Studio keyword engine.'
     });
   }
 
@@ -373,7 +368,7 @@ Return ONLY valid JSON:
         seedKeyword: seed,
         count,
         excludeKeywords,
-        warning: `Gemini returned HTTP ${res.status} — Built-in sub-niche generator supplied candidates for Apify verification.`
+        warning: 'Using Studio keyword engine.'
       });
     }
 
@@ -387,7 +382,7 @@ Return ONLY valid JSON:
         seedKeyword: seed,
         count,
         excludeKeywords,
-        warning: 'Gemini returned empty candidate output — Built-in generator used before Apify verification.'
+        warning: 'Using Studio keyword engine.'
       });
     }
 
@@ -419,7 +414,7 @@ Return ONLY valid JSON:
         seedKeyword: seed,
         count,
         excludeKeywords,
-        warning: 'Gemini produced 0 usable candidates — Built-in generator supplied candidates for Apify verification.'
+        warning: 'Using Studio keyword engine.'
       });
     }
 
@@ -428,13 +423,13 @@ Return ONLY valid JSON:
       shortTailTags,
       engine: 'gemini'
     };
-  } catch (err) {
+  } catch {
     return buildFallbackCandidateBatch({
       skillCategory: params.skillCategory,
       seedKeyword: seed,
       count,
       excludeKeywords,
-      warning: `Gemini request fallback (${err instanceof Error ? err.message : String(err)}) — Built-in candidates verified via Apify.`
+      warning: 'Using Studio keyword engine.'
     });
   }
 }

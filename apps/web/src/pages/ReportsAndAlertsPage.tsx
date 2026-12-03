@@ -38,11 +38,11 @@ export function ReportsAndAlertsPage(props: {
   };
 
   const handleRunAudit = async () => {
-    setStatusMsg('Running 24/7 audit & IMAP inbox check...');
+    setStatusMsg('Running audit & inbox check...');
     try {
       const res = await runAuditNow(true);
       await props.onRefresh();
-      setStatusMsg(`Audit finished: ${JSON.stringify(res.summary)}`);
+      setStatusMsg(`Audit finished: ${res.summary.alertsCreated ?? 0} alerts, ${res.summary.inboxEventsCreated ?? 0} inbox events.`);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : String(err));
     }
@@ -52,7 +52,7 @@ export function ReportsAndAlertsPage(props: {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <strong>Log Daily Analytics & Trigger 7–15 Day Diagnosis</strong>
+          <strong>Daily Analytics & Performance Monitor</strong>
           <button type="button" className="btn btn-primary btn-sm" onClick={handleRunAudit}>
             {t(props.lang, 'runAuditNow')}
           </button>
@@ -149,14 +149,14 @@ export function ReportsAndAlertsPage(props: {
         </div>
       </div>
 
-      {/* 24/7 Fiverr Buyer Inbox Events (Gmail IMAP) */}
+      {/* Buyer Inbox Events */}
       <div className="card">
         <strong style={{ display: 'block', marginBottom: 8 }}>
-          24/7 Fiverr Buyer Message & Order Events (Gmail IMAP Watcher)
+          Buyer Messages & Order Alerts
         </strong>
         {(props.report?.inboxEvents ?? []).length === 0 ? (
           <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>
-            No unseen Fiverr buyer emails logged yet. When a Fiverr message email arrives in your Gmail, the 24/7 IMAP watcher records it here and alerts your Email / WhatsApp.
+            No recent buyer notifications logged. New order and inbox alerts appear here automatically.
           </p>
         ) : (
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>

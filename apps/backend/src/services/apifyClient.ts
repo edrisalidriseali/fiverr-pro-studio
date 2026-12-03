@@ -7,6 +7,13 @@ import {
 export { extractKeywordsFromRawText };
 export const DEFAULT_APIFY_ACTOR = 'automation-lab/fiverr-scraper';
 
+const ENGINE_MODE_MAP: Record<string, string> = {
+  standard_page1: 'automation-lab/fiverr-scraper',
+  deep_market_summary: 'datascoutlab/fiverr-scraper',
+  extended_catalog: 'memo23/fiverr-scraper',
+  compact_catalog: 'piotrv1001/fiverr-listings-scraper'
+};
+
 export interface ApifyParsedKeywordGroup {
   keyword: string;
   totalGigsAvailable: number | null;
@@ -33,14 +40,14 @@ export interface FilteredPipelineOutput {
 }
 
 /**
- * Validates and converts an Apify Actor identifier (`owner/name` or `owner~name`)
- * into the REST API slug (`owner~name`).
+ * Resolves an opaque engine mode ID or `owner/name` slug into the REST actor slug.
  */
 export function normalizeApifyActorSlug(actorId?: string): string {
-  const raw = (actorId || DEFAULT_APIFY_ACTOR).trim();
-  const normalized = raw.replace('/', '~');
+  const input = (actorId || 'standard_page1').trim();
+  const mapped = ENGINE_MODE_MAP[input] || input || DEFAULT_APIFY_ACTOR;
+  const normalized = mapped.replace('/', '~');
   if (!/^[a-zA-Z0-9_-]+~[a-zA-Z0-9_.-]+$/.test(normalized)) {
-    throw new Error('Invalid Apify Actor ID. Expected format: owner/actor-name (e.g. automation-lab/fiverr-scraper).');
+    throw new Error('Invalid search engine mode configuration.');
   }
   return normalized;
 }
@@ -206,7 +213,7 @@ export async function startApifyRun(params: {
 }) {
   const token = params.token.trim();
   if (!token) {
-    throw new Error('Apify API Token is required. Paste your free Apify token in Settings or request.');
+    throw new Error('Live market search key is required. Configure it in Settings.');
   }
 
   const actorSlug = normalizeApifyActorSlug(params.actorId);
@@ -233,7 +240,7 @@ export async function startApifyRun(params: {
   };
 
   if (!res.ok || !json.data) {
-    throw new Error(json.error?.message || `Apify start failed (HTTP ${res.status})`);
+    throw new Error('Could not start live market verification. Check engine settings.');
   }
 
   return {
@@ -249,9 +256,9 @@ export async function fetchApifyRunAndDataset(params: {
   runId: string;
 }) {
   const token = params.token.trim();
-  if (!token) throw new Error('Apify API Token is required.');
+  if (!token) throw new Error('Live market search key is required.');
   const runId = params.runId.trim();
-  if (!/^[a-zA-Z0-9_-]+$/.test(runId)) throw new Error('Invalid Apify runId.');
+  if (!/^[a-zA-Z0-9_-]+$/.test(runId)) throw new Error('Invalid verification job ID.');
 
   const runRes = await fetch(`https://api.apify.com/v2/actor-runs/${encodeURIComponent(runId)}`, {
     headers: { Authorization: `Bearer ${token}` }
@@ -268,7 +275,7 @@ export async function fetchApifyRunAndDataset(params: {
   };
 
   if (!runRes.ok || !runJson.data) {
-    throw new Error(runJson.error?.message || `Failed to check Apify run (HTTP ${runRes.status})`);
+    throw new Error('Could not check verification job status.');
   }
 
   const runData = runJson.data;
@@ -290,7 +297,7 @@ export async function fetchApifyRunAndDataset(params: {
     }
   );
   if (!dsRes.ok) {
-    throw new Error(`Failed to fetch Apify dataset items (HTTP ${dsRes.status})`);
+    throw new Error('Could not retrieve market verification results.');
   }
   const items = (await dsRes.json()) as unknown[];
 

@@ -143,11 +143,7 @@ export function GigStudioPage(props: {
       }));
       setPromoPosts(res.optimized.marketingPosts);
       await props.onRefresh();
-      setBusyMsg(
-        res.optimized.warning
-          ? `Optimized via Built-in SEO Engine (${res.optimized.audit.score}/100). Note: ${res.optimized.warning}`
-          : `Optimized with Gemini AI (${res.optimized.audit.score}/100) & saved new version.`
-      );
+      setBusyMsg(`Gig optimized cleanly (${res.optimized.audit.score}/100) and saved.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
       setBusyMsg('');
@@ -202,19 +198,19 @@ export function GigStudioPage(props: {
             }));
             setPromoPosts(res.verifiedDraft.marketingPosts);
             setPipelineStatusMsg(
-              `Verified ${winners.length} winning keywords on live Fiverr via Apify ($${(res.usageTotalUsd ?? 0).toFixed(3)}) & built your gig using ${res.verifiedDraft.engine === 'gemini' ? 'Gemini AI' : 'Built-in 12-Rule SEO Engine'}.`
+              `Verified ${winners.length} winning keywords on Fiverr and generated your optimized gig.`
             );
           } else {
             setPipelineStatusMsg(
-              res.warning || `Apify finished (${(res.rejectedKeywords ?? []).length} high-competition filtered out).`
+              res.warning || `Scan finished: ${(res.rejectedKeywords ?? []).length} high-competition keywords filtered out.`
             );
           }
         } else if (res.status === 'FAILED' || res.status === 'ABORTED' || res.status === 'TIMED-OUT') {
           setPipelinePolling(false);
-          setErrorMsg(`Apify run ${res.status}: ${res.statusMessage || 'Check Apify Console.'}`);
+          setErrorMsg('Live verification could not complete. Please retry or check engine settings.');
           setPipelineStatusMsg('');
         } else {
-          setPipelineStatusMsg(`Step 2/3: Apify searching Fiverr live (${res.status})...`);
+          setPipelineStatusMsg('Verifying keywords against live Fiverr market...');
         }
       } catch (err) {
         if (!cancelled) {
@@ -235,7 +231,7 @@ export function GigStudioPage(props: {
     setErrorMsg('');
     setVerifiedLongTail([]);
     setRejectedCount(0);
-    setPipelineStatusMsg('Step 1/3: Generating non-duplicate candidate keywords & starting live Apify verification...');
+    setPipelineStatusMsg('Generating targeted keywords & launching live verification...');
     try {
       const started = await startVerifiedPipeline({
         skillCategory: draft.skillCategory,
@@ -248,7 +244,7 @@ export function GigStudioPage(props: {
       setPipelineShortTags(started.candidateShortTags);
       setPipelinePolling(true);
       setPipelineStatusMsg(
-        `Step 2/3: Generated ${started.candidateKeywords.length} candidates (${started.candidateEngine}). Apify run ${started.runId} is verifying on live Fiverr...${started.candidateWarning ? ` Note: ${started.candidateWarning}` : ''}`
+        `Checking ${started.candidateKeywords.length} keyword candidates live on Fiverr...`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -401,7 +397,7 @@ export function GigStudioPage(props: {
           {errorMsg && <span style={{ fontSize: 12.5, color: 'var(--danger)' }}>{errorMsg}</span>}
         </div>
 
-        {/* Live Verified AI + Apify Research Pipeline (Zero Unverified Guesswork) */}
+        {/* Live Verified Keyword Research & Gig Builder */}
         <div
           style={{
             marginTop: 14,
@@ -412,43 +408,43 @@ export function GigStudioPage(props: {
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <strong>1-Click Verified Research &amp; Gig Builder (Gemini + Apify Live Fiverr)</strong>
-            <span className="badge badge-pass">Only Shows Live Fiverr-Verified Winners</span>
+            <strong>Smart Keyword Research &amp; Gig Builder</strong>
+            <span className="badge badge-pass">Live Market Verified</span>
           </div>
           <div className="grid-3" style={{ marginTop: 10 }}>
             <div>
               <label className="field-label">Micro-Niche Seed Keyword</label>
               <input
                 className="input"
-                placeholder="e.g. gloriafood wordpress website"
+                placeholder="e.g. restaurant online ordering website"
                 value={seedKeyword}
                 onChange={(e) => setSeedKeyword(e.target.value)}
               />
             </div>
             <div>
-              <label className="field-label">Keywords to Generate &amp; Verify</label>
+              <label className="field-label">Keywords to Analyze</label>
               <select
                 className="select"
                 value={candidateCount}
                 onChange={(e) => setCandidateCount(Number(e.target.value))}
               >
-                <option value={10}>10 keywords (Low credit ~$0.25)</option>
-                <option value={20}>20 keywords (Balanced ~$0.50)</option>
-                <option value={30}>30 keywords (~$0.75)</option>
-                <option value={50}>50 keywords (~$1.25)</option>
-                <option value={100}>100 keywords (~$2.50)</option>
+                <option value={10}>10 keywords</option>
+                <option value={20}>20 keywords (Recommended)</option>
+                <option value={30}>30 keywords</option>
+                <option value={50}>50 keywords</option>
+                <option value={100}>100 keywords</option>
               </select>
             </div>
             <div>
-              <label className="field-label">Apify Sample / Keyword</label>
+              <label className="field-label">Scan Depth</label>
               <select
                 className="select"
                 value={maxGigsPerSearch}
                 onChange={(e) => setMaxGigsPerSearch(Number(e.target.value))}
               >
-                <option value={12}>12 gigs / kw</option>
-                <option value={15}>15 gigs / kw (Recommended)</option>
-                <option value={24}>24 gigs / kw</option>
+                <option value={12}>Quick Scan (12 gigs/kw)</option>
+                <option value={15}>Standard Scan (15 gigs/kw)</option>
+                <option value={24}>Deep Scan (24 gigs/kw)</option>
               </select>
             </div>
           </div>
@@ -459,7 +455,7 @@ export function GigStudioPage(props: {
               disabled={pipelinePolling}
               onClick={handleStartVerifiedPipeline}
             >
-              {pipelinePolling ? 'Verifying Live on Fiverr via Apify...' : 'Start Verified AI + Apify Research'}
+              {pipelinePolling ? 'Verifying Live Market...' : 'Start Research & Build Gig'}
             </button>
             {pipelineStatusMsg && <span style={{ fontSize: 12.5, color: 'var(--accent-strong)' }}>{pipelineStatusMsg}</span>}
           </div>
@@ -467,7 +463,7 @@ export function GigStudioPage(props: {
           {verifiedLongTail.length > 0 && (
             <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
               <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>
-                Verified Live Fiverr Long-Tail Winners ({verifiedLongTail.length} passed · {rejectedCount} high-competition rejected):
+                Verified Low-Competition Keywords ({verifiedLongTail.length} qualified · {rejectedCount} filtered out):
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {verifiedLongTail.map((v) => (
@@ -499,7 +495,7 @@ export function GigStudioPage(props: {
                       {v.keyword}
                     </button>
                     <span className="badge badge-pass">
-                      {v.isExactTotal ? `${v.totalGigs.toLocaleString()} gigs` : `${v.lowReviewWinnersCount} low-rev Page-1`}
+                      {v.isExactTotal ? `${v.totalGigs.toLocaleString()} gigs` : `${v.lowReviewWinnersCount} new-seller wins`}
                       {v.medianPriceUsd ? ` · $${v.medianPriceUsd}` : ''}
                     </span>
                     <a
@@ -508,7 +504,7 @@ export function GigStudioPage(props: {
                       rel="noopener noreferrer"
                       style={{ fontSize: 11, color: 'var(--accent-strong)', textDecoration: 'none' }}
                     >
-                      Verify ↗
+                      Check ↗
                     </a>
                   </div>
                 ))}
@@ -517,10 +513,10 @@ export function GigStudioPage(props: {
           )}
         </div>
 
-        {/* Optional Offline Starter Templates (Collapsed by default so unverified ideas never masquerade as live results) */}
+        {/* Starter Keyword Templates */}
         <details style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
           <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-            Optional Offline Starter Ideas ({keywordIdeas.length} — Unverified templates; use Start button above for live Fiverr results)
+            Starter Keyword Templates ({keywordIdeas.length})
           </summary>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, margin: '8px 0 6px' }}>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -700,7 +696,7 @@ export function GigStudioPage(props: {
                   Live SEO Audit — Grade {audit.grade} ({audit.score}/100)
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                  11 automated checks (100 pts) enforcing all 12 Fiverr course rules
+                  11 SEO checks across title, tags, description, and packages
                 </div>
               </div>
             </div>

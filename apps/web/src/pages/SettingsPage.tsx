@@ -131,49 +131,48 @@ export function SettingsPage(props: {
               </select>
             </div>
             <div>
-              <label className="field-label">Backend Repository API URL</label>
+              <label className="field-label">Workspace Server URL</label>
               <input className="input" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} />
             </div>
-            <div>
-              <label className="field-label">Optional Google AI Studio Gemini Key (stored locally in browser)</label>
-              <input
-                className="input"
-                type="password"
-                placeholder="Paste Google AI Studio key if overriding server key"
-                value={geminiKey}
-                onChange={(e) => setGeminiKey(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="field-label">
-                Apify API Token (Free $5/mo tier — stored only in your browser){' '}
+            <details style={{ marginTop: 4, padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border)' }}>
+              <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>
+                Workspace Engine Keys (Admin){' '}
                 <span className={`badge ${apifyToken || serverApifyReady ? 'badge-pass' : ''}`}>
-                  {apifyToken ? 'Browser Token Set' : serverApifyReady ? 'Server Env Set' : 'Not Set'}
+                  {apifyToken || serverApifyReady ? 'Connected' : 'Not Configured'}
                 </span>
-              </label>
-              <input
-                className="input"
-                type="password"
-                placeholder="apify_api_..."
-                value={apifyToken}
-                onChange={(e) => setApifyToken(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="field-label">Default Apify Fiverr Actor</label>
-              <select className="select" value={apifyActor} onChange={(e) => setApifyActor(e.target.value)}>
-                <option value="automation-lab/fiverr-scraper">
-                  automation-lab/fiverr-scraper ($2.00/1k · ★5.0 · Best Value)
-                </option>
-                <option value="datascoutlab/fiverr-scraper">
-                  datascoutlab/fiverr-scraper ($10.00/1k · Includes totalGigsAvailable)
-                </option>
-                <option value="memo23/fiverr-scraper">memo23/fiverr-scraper ($1.70/1k · ★4.9)</option>
-                <option value="piotrv1001/fiverr-listings-scraper">
-                  piotrv1001/fiverr-listings-scraper ($1.50/1k · ★5.0)
-                </option>
-              </select>
-            </div>
+              </summary>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                <div>
+                  <label className="field-label">AI Optimizer Key</label>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="Enter workspace AI key"
+                    value={geminiKey}
+                    onChange={(e) => setGeminiKey(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Live Market Search Key</label>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="Enter live search engine key"
+                    value={apifyToken}
+                    onChange={(e) => setApifyToken(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Live Search Engine Mode</label>
+                  <select className="select" value={apifyActor} onChange={(e) => setApifyActor(e.target.value)}>
+                    <option value="standard_page1">Standard Page-1 &amp; Tag Scan</option>
+                    <option value="deep_market_summary">Full Market Summary (Exact Gig Count)</option>
+                    <option value="extended_catalog">Extended Listing Scan</option>
+                    <option value="compact_catalog">Compact Listing Scan</option>
+                  </select>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -220,8 +219,8 @@ export function SettingsPage(props: {
                   })
                 }
               >
-                <option value="meta_cloud_api">Meta WhatsApp Cloud API</option>
-                <option value="callmebot">CallMeBot (Free Personal Test)</option>
+                <option value="meta_cloud_api">WhatsApp Cloud API</option>
+                <option value="callmebot">Personal Alert Bot</option>
                 <option value="webhook">Custom Webhook</option>
               </select>
             </div>

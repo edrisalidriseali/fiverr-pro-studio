@@ -402,7 +402,6 @@ export function buildApp(params: {
         ok: true,
         status: result.status,
         runId: result.runId,
-        usageTotalUsd: result.usageTotalUsd,
         rawItemCount: result.items.length,
         records: savedRecords
       };
@@ -426,14 +425,13 @@ export function buildApp(params: {
     };
   }>('/api/pipeline/start', async (request, reply) => {
     if (!consumeRateLimit('pipeline:start', 10)) {
-      return reply.code(429).send({ error: 'Pipeline rate limit reached. Please wait a few minutes.' });
+      return reply.code(429).send({ error: 'Rate limit reached. Please wait a few minutes.' });
     }
     const body = request.body ?? ({} as never);
     const apifyToken = (body.apifyToken || config.apifyApiToken || '').trim();
     if (!apifyToken) {
       return reply.code(400).send({
-        error:
-          'Apify API Token is required to verify keywords on live Fiverr. Add your free Apify Token in Settings first — unverified keywords are not displayed.'
+        error: 'Live market search key is not configured in Workspace Engine Keys.'
       });
     }
 
@@ -499,7 +497,6 @@ export function buildApp(params: {
           ok: true,
           status: result.status,
           runId: result.runId,
-          usageTotalUsd: result.usageTotalUsd,
           statusMessage: result.statusMessage
         };
       }
@@ -521,14 +518,13 @@ export function buildApp(params: {
           ok: true,
           status: 'SUCCEEDED',
           runId: result.runId,
-          usageTotalUsd: result.usageTotalUsd,
           rawItemCount: result.items.length,
           verifiedLongTail: [],
           rejectedKeywords: filtered.rejectedKeywords,
           verifiedShortTailTags: [],
           verifiedDraft: null,
           warning:
-            'None of the searched keywords passed the Sweet Spot / Page-1 0–2 review filter. Try narrowing your seed micro-niche and running again.'
+            'No keywords matched low-competition criteria. Try a more specific niche keyword.'
         };
       }
 
@@ -543,7 +539,7 @@ export function buildApp(params: {
           ...baseDraft,
           primaryKeyword: topWinner.keyword,
           tags: filtered.verifiedShortTailTags,
-          description: `${baseDraft.description}\n\nVerified Sub-Niches Included: ${secondaryKeywords.join(', ')}`
+          description: `${baseDraft.description}\n\nRelated Services: ${secondaryKeywords.join(', ')}`
         },
         competitors: topWinner.competitors
       });
@@ -552,7 +548,6 @@ export function buildApp(params: {
         ok: true,
         status: 'SUCCEEDED',
         runId: result.runId,
-        usageTotalUsd: result.usageTotalUsd,
         rawItemCount: result.items.length,
         verifiedLongTail: filtered.verifiedLongTail,
         rejectedKeywords: filtered.rejectedKeywords,

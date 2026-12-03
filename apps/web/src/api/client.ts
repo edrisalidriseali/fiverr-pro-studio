@@ -192,16 +192,18 @@ export function setSavedApifyToken(token: string): void {
 
 export function getSavedApifyActor(): string {
   try {
-    return localStorage.getItem('fps-apify-actor') || 'automation-lab/fiverr-scraper';
+    const saved = localStorage.getItem('fps-search-mode');
+    if (saved) return saved;
   } catch {
-    return 'automation-lab/fiverr-scraper';
+    // ignore
   }
+  return 'standard_page1';
 }
 
-export function setSavedApifyActor(actorId: string): void {
+export function setSavedApifyActor(modeId: string): void {
   try {
-    const clean = actorId.trim() || 'automation-lab/fiverr-scraper';
-    localStorage.setItem('fps-apify-actor', clean);
+    const clean = modeId.trim() || 'standard_page1';
+    localStorage.setItem('fps-search-mode', clean);
   } catch {
     // ignore storage restriction
   }
