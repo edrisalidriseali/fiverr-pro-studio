@@ -121,15 +121,23 @@ export function GigStudioPage(props: {
     setDraft((prev) => ({ ...prev, tags: suggested }));
   };
 
+  const stripQuotes = (s: string) => s.replace(/^['"“”‘’]+|['"“”‘’]+$/g, '').trim();
+
   const handleSave = async () => {
+    const cleanKw = stripQuotes(draft.primaryKeyword);
+    if (!cleanKw) {
+      setErrorMsg('Enter your Target Keyword before saving.');
+      return;
+    }
     setErrorMsg('');
     setBusyMsg('Saving version to repository...');
+    const cleanedDraft = { ...draft, primaryKeyword: cleanKw };
     try {
       if (selectedGig) {
-        await addGigVersionOnBackend(selectedGig.id, { ...draft, source: 'manual' });
+        await addGigVersionOnBackend(selectedGig.id, { ...cleanedDraft, source: 'manual' });
       } else {
         const created = await createGigOnBackend({
-          ...draft,
+          ...cleanedDraft,
           slotRole,
           publishedAt: new Date().toISOString()
         });
@@ -143,14 +151,18 @@ export function GigStudioPage(props: {
     }
   };
 
-  const stripQuotes = (s: string) => s.replace(/^['"“”‘’]+|['"“”‘’]+$/g, '').trim();
-
   const handleGeminiOptimize = async () => {
+    const cleanKw = stripQuotes(draft.primaryKeyword);
+    if (!cleanKw) {
+      setErrorMsg('Enter your Target Keyword first before building the gig.');
+      return;
+    }
     setErrorMsg('');
-    setBusyMsg('Optimizing gig copy & SEO...');
+    setBusyMsg('Building & optimizing gig copy...');
     const cleanedDraft: GigDraftInput = {
       ...draft,
-      primaryKeyword: stripQuotes(draft.primaryKeyword)
+      primaryKeyword: cleanKw,
+      title: draft.title.trim() || `I will deliver ${cleanKw}`.slice(0, 80)
     };
     try {
       let gigId = selectedGigId;

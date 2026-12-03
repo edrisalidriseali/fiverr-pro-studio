@@ -157,26 +157,36 @@ export function buildApp(params: {
     };
   }>('/api/gigs', async (request, reply) => {
     const body = request.body;
-    if (!body?.title || !body?.primaryKeyword) {
-      return reply.code(400).send({ error: 'title and primaryKeyword are required.' });
+    const primaryKeyword = body?.primaryKeyword?.trim() ?? '';
+    if (!primaryKeyword) {
+      return reply.code(400).send({ error: 'primaryKeyword is required.' });
     }
+    const title = body.title?.trim() || `I will deliver ${primaryKeyword}`.slice(0, 80);
+    const normalizedBody: GigDraftInput = {
+      ...body,
+      primaryKeyword,
+      title,
+      tags: Array.isArray(body.tags) ? body.tags : [],
+      description: body.description ?? '',
+      packages: Array.isArray(body.packages) ? body.packages : []
+    };
 
-    const audit = auditGigSeo(body);
+    const audit = auditGigSeo(normalizedBody);
     const recommendedTags = recommendTags({
       skillCategory: body.skillCategory || 'general',
-      primaryKeyword: body.primaryKeyword,
-      title: body.title
+      primaryKeyword,
+      title
     });
 
     const gig = await repo.createGig({
       skillCategory: body.skillCategory || 'general',
-      subSkillName: body.subSkillName || body.primaryKeyword,
+      subSkillName: body.subSkillName || primaryKeyword,
       slotRole: body.slotRole ?? 'core_1',
       subNicheAngle: body.subNicheAngle ?? 'service_plus_platform',
       fiverrUrl: body.fiverrUrl,
       publishedAt: body.publishedAt,
       initialVersion: {
-        ...body,
+        ...normalizedBody,
         source: 'manual',
         recommendedTags,
         audit
